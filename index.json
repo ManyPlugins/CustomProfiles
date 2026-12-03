@@ -1,0 +1,82 @@
+{
+  "format": 1,
+  "name": "ManyPlugins",
+  "description": "Plugin repository for ManyPlugins Valenced plugins.",
+  "plugins": {
+    "com.manyplugins.customprofiles": {
+      "name": "CustomProfiles",
+      "description": "Local profile overrides: badges, display name, username, bio, pronouns, avatar, banner and account date.",
+      "author": "ManyPlugins",
+      "channels": {
+        "latest": "1.0.4"
+      },
+      "versions": {
+        "1.0.0": {
+          "url": "https://manyplugins.github.io/CustomProfiles/pool/com.manyplugins.customprofiles@1.0.0.zip",
+          "sha256": "67e40062844c2c30c875d13d1ebb70bdc424cdc1456ff5f1de4db2e298ab977a",
+          "size": 10281,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=351.1"
+            }
+          }
+        },
+        "1.0.1": {
+          "url": "https://manyplugins.github.io/CustomProfiles/pool/com.manyplugins.customprofiles@1.0.1.zip",
+          "sha256": "4f6b7e7a5455a47e6c9e293bd572c9c2892e3b60faa405c2f593f6a94b1b492b",
+          "size": 11026,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=351.1"
+            }
+          }
+        },
+        "1.0.2": {
+          "url": "https://manyplugins.github.io/CustomProfiles/pool/com.manyplugins.customprofiles@1.0.2.zip",
+          "sha256": "dba037c5956cc65d49ce643591a87712bdb8eb632384fdfb0dc67be988c9556f",
+          "size": 10535,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=351.1"
+            }
+          }
+        },
+        "1.0.3": {
+          "url": "https://manyplugins.github.io/CustomProfiles/pool/com.manyplugins.customprofiles@1.0.3.zip",
+          "sha256": "51b87343426ba4fc8a89d30c5692e3b7a0173f5e7735c37cf515d6282883a660",
+          "size": 12143,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=351.1"
+            }
+          }
+        },
+        "1.0.4": {
+          "url": "https://manyplugins.github.io/CustomProfiles/pool/com.manyplugins.customprofiles@1.0.4.zip",
+          "sha256": "614ce93114ff7a048441d08bc78c9bdfaa44bbcf05c0cc877201a3d83f10fa39",
+          "size": 12545,
+          "dependencies": {
+            "valenced.api": {
+              "version": ">=1 <2"
+            },
+            "discord": {
+              "version": ">=351.1"
+            }
+          }
+        }
+      }
+    }
+  }
+}
