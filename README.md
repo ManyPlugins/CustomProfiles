@@ -6,6 +6,8 @@ Requires **BadgeAPI**. Settings: **Equicord → Plugins → CustomProfiles**.
 
 Overrides: toggle, display name, username, server nick, bio, pronouns, legacy username, banner, avatar, avatar decoration, nameplate, profile effect, display name styles, clan tag, profile gradient, accent color, account date, badges (discord presets + custom), named presets, json export/import.
 
+Newest badge presets included: evolving **Account Age** (Seed → Primordial), **Streaming** (Newcomer → Phenomenon), **Game Time** (Casual → Eternal), **Game Variety** (Sampler → Universalist), the September 2026 **Nitro new look**, and the **Premium App** bot badge.
+
 No custom status.
 
 ## Install

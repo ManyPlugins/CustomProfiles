@@ -179,13 +179,14 @@ const PRESETS: { category: string; badges: PresetBadge[]; }[] = [
             { name: "Gifting Patron", description: "Gifting Patron", image: "https://cdn.discordapp.com/badge-icons/ac305d1b9481f312ce4419e7f8296558.png", discordBadgeId: "gifting_patron", discordIcon: "ac305d1b9481f312ce4419e7f8296558", badgeType: "standard" },
             { name: "Gifting Champion", description: "Gifting Champion", image: "https://cdn.discordapp.com/badge-icons/8b7792c4f65953d3ff564f23429cb79e.png", discordBadgeId: "gifting_champion", discordIcon: "8b7792c4f65953d3ff564f23429cb79e", badgeType: "standard" },
             { name: "Gifting Luminary", description: "Gifting Luminary", image: "https://cdn.discordapp.com/badge-icons/3119f5504b2cd09576a323908c7c3517.png", discordBadgeId: "gifting_luminary", discordIcon: "3119f5504b2cd09576a323908c7c3517", badgeType: "standard" },
-            { name: "Gifting Icon", description: "Gifting Legend", image: "https://cdn.discordapp.com/badge-icons/64f2413c9b9803661322aaad25826b62.png", discordBadgeId: "gifting_legend", discordIcon: "64f2413c9b9803661322aaad25826b62", badgeType: "standard" },
+            { name: "Gifting Icon", description: "Gifting Icon", image: "https://cdn.discordapp.com/badge-icons/64f2413c9b9803661322aaad25826b62.png", discordBadgeId: "gifting_legend", discordIcon: "64f2413c9b9803661322aaad25826b62", badgeType: "standard" },
             { name: "Gifting Hero", description: "Gifting Hero", image: "https://cdn.discordapp.com/badge-icons/77d65b1f210014a11eb1582ee06ab684.png", discordBadgeId: "gifting_hero", discordIcon: "77d65b1f210014a11eb1582ee06ab684", badgeType: "standard" },
             { name: "Gifting Legend", description: "Gifting Legend", image: "https://cdn.discordapp.com/badge-icons/7fe346cfc5da1340087d8759a9e7a395.png", discordBadgeId: "gifting_legend", discordIcon: "7fe346cfc5da1340087d8759a9e7a395", badgeType: "standard" },
             { name: "Early Verified Bot Developer", description: "Early Verified Bot Developer", image: "https://cdn.discordapp.com/badge-icons/6df5892e0f35b051f8b61eace34f4967.png", discordBadgeId: "verified_developer", discordIcon: "6df5892e0f35b051f8b61eace34f4967", badgeType: "standard" },
             { name: "Active Developer", description: "Active Developer", image: "https://cdn.discordapp.com/badge-icons/6bdc42827a38498929a4920da12695d9.png", discordBadgeId: "active_developer", discordIcon: "6bdc42827a38498929a4920da12695d9", badgeType: "standard" },
             { name: "Moderator Alumni", description: "Moderator Programs Alumni", image: "https://cdn.discordapp.com/badge-icons/fee1624003e2fee35cb398e125dc479b.png", discordBadgeId: "certified_moderator", discordIcon: "fee1624003e2fee35cb398e125dc479b", badgeType: "standard" },
             { name: "Nitro", description: "Discord Nitro", image: "https://cdn.discordapp.com/badge-icons/2ba85e8026a8614b640c2837bcdfe21b.png", discordBadgeId: "premium", discordIcon: "2ba85e8026a8614b640c2837bcdfe21b", badgeType: "nitro", link: "https://discord.com/settings/premium" },
+            { name: "Nitro (New Look)", description: "Discord Nitro", image: "https://cdn.discordapp.com/assets/content/f61ddf640d11d9bdfaf9de265eb862edf28986b659e545f293b54adf229433af.svg", badgeType: "standard", link: "https://discord.com/nitro" },
             { name: "Completed a Quest", description: "Completed a Quest", image: "https://cdn.discordapp.com/badge-icons/7d9ae358c8c5e118768335dbe68b4fb8.png", discordBadgeId: "quest_completed", discordIcon: "7d9ae358c8c5e118768335dbe68b4fb8", badgeType: "standard" },
             { name: "Legacy Username", description: "Originally known as", image: "https://cdn.discordapp.com/badge-icons/6de6d34650760ba5551a79732e98ed60.png", discordBadgeId: "legacy_username", discordIcon: "6de6d34650760ba5551a79732e98ed60", badgeType: "standard" },
             { name: "Last Meadow Online", description: "Level 1 Reached", image: "https://cdn.discordapp.com/badge-icons/ca105ad9cfc8580c765101d17bbb2323.png", badgeType: "lastmeadow" },
@@ -224,6 +225,67 @@ const PRESETS: { category: string; badges: PresetBadge[]; }[] = [
         badges: [
             { name: "Supports Commands", description: "Supports Commands", image: "https://cdn.discordapp.com/badge-icons/6f9e37f9029ff57aef81db857890005e.png", discordBadgeId: "bot_commands", discordIcon: "6f9e37f9029ff57aef81db857890005e", badgeType: "standard" },
             { name: "Uses Automod", description: "Uses Automod", image: "https://cdn.discordapp.com/badge-icons/f2459b691ac7453ed6039bbcfaccbfcd.png", discordBadgeId: "automod", discordIcon: "f2459b691ac7453ed6039bbcfaccbfcd", badgeType: "standard" },
+            { name: "Premium App", description: "This server has App Name premium", image: "https://cdn.discordapp.com/badge-icons/d2010c413a8da2208b7e4f35bd8cd4ac.png", badgeType: "standard" },
+        ]
+    },
+    {
+        category: "Account Age",
+        badges: [
+            { name: "Account Age: Seed", description: "Having a Discord account for 1 year", image: "https://cdn.discordapp.com/assets/content/dda73966211a0c16533f8fcd9f1f27c27a628ef562927270e79df9b9c5e6cb12.svg", badgeType: "standard" },
+            { name: "Account Age: Sprout", description: "Having a Discord account for 2 years", image: "https://cdn.discordapp.com/assets/content/74e1884f930b0d69986f92aeea77d3ff3d3d00c540f386b63e6ebb382d5e927d.svg", badgeType: "standard" },
+            { name: "Account Age: Bud", description: "Having a Discord account for 4 years", image: "https://cdn.discordapp.com/assets/content/217dab12dcb72d4c95f2863e9dddd5c42003345a001684ea55a736172f32eea1.svg", badgeType: "standard" },
+            { name: "Account Age: Sapling", description: "Having a Discord account for 3 years", image: "https://cdn.discordapp.com/assets/content/26b89419a4f562ab31a1a72eac04833aa1026af937f1d53c088ec258df3db84b.svg", badgeType: "standard" },
+            { name: "Account Age: Blossom", description: "Having a Discord account for 5 years", image: "https://cdn.discordapp.com/assets/content/1db184b6d10a61a37dc30efdc74d587560fac5291c8bb329977e93bb5a312602.svg", badgeType: "standard" },
+            { name: "Account Age: Redwood", description: "Having a Discord account for 6 years", image: "https://cdn.discordapp.com/assets/content/6b0f2ed5be272942eeabea3a0289027d164c7b1ce6a76166d1c928a57db762c5.svg", badgeType: "standard" },
+            { name: "Account Age: Sequoia", description: "Having a Discord account for 7 years", image: "https://cdn.discordapp.com/assets/content/c095e3e73591843a22dc979d1fcfe3d6cf6841d1f51387d208d19f8bed01deb7.svg", badgeType: "standard" },
+            { name: "Account Age: Bristlecone", description: "Having a Discord account for 8 years", image: "https://cdn.discordapp.com/assets/content/867feeff5acd481c80bae557c586718fb5390bbaaa1cbde55fae296a7884e799.svg", badgeType: "standard" },
+            { name: "Account Age: Stromatolite", description: "Having a Discord account for 9 years", image: "https://cdn.discordapp.com/assets/content/a6f4c487be2aa012f41f1fba40e664f914ede9251f4b967d890ab5c065a29fb7.svg", badgeType: "standard" },
+            { name: "Account Age: Primordial", description: "Having a Discord account for 10+ years", image: "https://cdn.discordapp.com/assets/content/1d8caace0299b12bcc469c35ce927e838abd9c645a22fe7c556f4394e57fa79b.svg", badgeType: "standard" },
+        ]
+    },
+    {
+        category: "Streaming",
+        badges: [
+            { name: "Streaming: Newcomer", description: "Stream to other users for 1 hour", image: "https://cdn.discordapp.com/assets/content/c56b451e3bf04181182c2529e9bd3659e569ea80f582858090007f0752401b38.svg", badgeType: "standard" },
+            { name: "Streaming: Fledgling", description: "Stream to other users for 5 hours", image: "https://cdn.discordapp.com/assets/content/2e25ba794f6f371ea0f52eb2d3c8fb2b04094a56f388515e13a9bd6d7949a018.svg", badgeType: "standard" },
+            { name: "Streaming: Breakout", description: "Stream to other users for 20 hours", image: "https://cdn.discordapp.com/assets/content/4e847b4dca20fbf1c56d3a47cac3c9204f02113c9d5a270ebebdf12909c75848.svg", badgeType: "standard" },
+            { name: "Streaming: Standout", description: "Stream to other users for 75 hours", image: "https://cdn.discordapp.com/assets/content/27d0e6939f13dcf113243fc9eac642b15e9764ad891e06c5ed78d45a17678582.svg", badgeType: "standard" },
+            { name: "Streaming: Trendsetter", description: "Stream to other users for 150 hours", image: "https://cdn.discordapp.com/assets/content/af681483be2035f14b0f2bfe2e25a8944c97149172938888ca1008edbe037aad.svg", badgeType: "standard" },
+            { name: "Streaming: Headliner", description: "Stream to other users for 300 hours", image: "https://cdn.discordapp.com/assets/content/e69a0c86a476c9782ea1d3e7b5ba308eec3d9d6a3eae6ab8af3180f67d16b468.svg", badgeType: "standard" },
+            { name: "Streaming: Star", description: "Stream to other users for 500 hours", image: "https://cdn.discordapp.com/assets/content/06b6206db966635cf626651bdb94eacce5a23ab05dc7f600f7d31aa482b2058c.svg", badgeType: "standard" },
+            { name: "Streaming: Sensation", description: "Stream to other users for 1,000 hours", image: "https://cdn.discordapp.com/assets/content/1a3b9120ecd64c342083c37980b225d29ebf4544da6ab546c9268f87904c9dfe.svg", badgeType: "standard" },
+            { name: "Streaming: Visionary", description: "Stream to other users for 2,000 hours", image: "https://cdn.discordapp.com/assets/content/85f714b90ed3ceb1e00e1f2069bf3ebd564962fa940c92540061537a045e54ab.svg", badgeType: "standard" },
+            { name: "Streaming: Phenomenon", description: "Stream to other users for 5,000+ hours", image: "https://cdn.discordapp.com/assets/content/61331d04b7a9542b38bfa59583360c0b9b93c6496a04f99c0ab37fa1d83ec58a.svg", badgeType: "standard" },
+        ]
+    },
+    {
+        category: "Game Time",
+        badges: [
+            { name: "Game Time: Casual", description: "Play 1 hour of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/b75fcc4dd1c65dfd4169a203e21023453fd6fe853c9b5c1fd839781fda98e80d.svg", badgeType: "standard" },
+            { name: "Game Time: Recreational", description: "Play 5 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/f0f32cb2a0003475e443b76a7a2baf454356953ecb84195c7a08c3ce2fd95b70.svg", badgeType: "standard" },
+            { name: "Game Time: Dedicated", description: "Play 20 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/e0c82f41bcad94a2a52713800fbef7687d0d2c6a6066b09d5e5876156d086e1a.svg", badgeType: "standard" },
+            { name: "Game Time: Committed", description: "Play 75 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/16f2aeb7465c99efce4d67d9333e3ddcf7435d6e60d2f5f93dc0c07bc7c5a69b.svg", badgeType: "standard" },
+            { name: "Game Time: Serious", description: "Play 150 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/ba26e83fa68189b41837184e38706f41c288dd29ffba266035d1a5ad9adbae22.svg", badgeType: "standard" },
+            { name: "Game Time: Devoted", description: "Play 300 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/851b194288f1913ece6c8d99976519e48210580d6f42d994f21e37801611ad54.svg", badgeType: "standard" },
+            { name: "Game Time: Seasoned", description: "Play 500 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/8b10f5c0c30abbd521be5afc2e0dd4ec6da18bfbc689f06d93a51d06577cd84a.svg", badgeType: "standard" },
+            { name: "Game Time: Ironclad", description: "Play 1,000 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/d705628490898f2cc22d669cf8b415bc03fed1ddaf98a2a8cbd97442a509293c.svg", badgeType: "standard" },
+            { name: "Game Time: Unshakeable", description: "Play 2,000 hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/2bddcbc9f9959dab805eb7196c8112ce9dc68b09766c8193ab499b1870e44ac7.svg", badgeType: "standard" },
+            { name: "Game Time: Eternal", description: "Play 5,000+ hours of detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/457ce4e657f0ced23197891cc3d75b7de29cafa065cdb8cbb81060ac0e63b07f.svg", badgeType: "standard" },
+        ]
+    },
+    {
+        category: "Game Variety",
+        badges: [
+            { name: "Game Variety: Sampler", description: "Play 2 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/ed18d5976c01a4ea19f5a13af08f0547582405cbe48b098b0822e352b8e0a822.svg", badgeType: "standard" },
+            { name: "Game Variety: Dabbler", description: "Play 5 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/e450d5279537db06ee47a104af520b884adaa7ffc3ef2627157526bf1c58e840.svg", badgeType: "standard" },
+            { name: "Game Variety: Enthusiast", description: "Play 10 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/158a9d91b8ca9e96d4afeee38cd640fc51483a8196edb9af0c26e44727acafae.svg", badgeType: "standard" },
+            { name: "Game Variety: Ranger", description: "Play 15 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/9e491942070007f64011ae4fc478926b96433698c07621fc43bafdd5efe83912.svg", badgeType: "standard" },
+            { name: "Game Variety: Explorer", description: "Play 20 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/e25fc55814262150e154ddb1a2b55fc5ed8ed5ba2ff1a22a33d4a41e651e370a.svg", badgeType: "standard" },
+            { name: "Game Variety: Adventurer", description: "Play 30 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/542d5277e0001ea738d5eb57b247dcab9ce6e0c29493d5892203f6258fde55b9.svg", badgeType: "standard" },
+            { name: "Game Variety: Voyager", description: "Play 40 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/082e693cb9ce98b81af618978d449409efc6522b061bc0eac6e88a949fd888c6.svg", badgeType: "standard" },
+            { name: "Game Variety: Maverick", description: "Play 60 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/6fc242e9e8259c471a5e4599cd09af5476e622a572ff235883173913bf506103.svg", badgeType: "standard" },
+            { name: "Game Variety: Polymath", description: "Play 80 detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/be9a4d119b8e0d7fc1df7e5a12081332637cb9c978a90377cb9c930500b2fbe6.svg", badgeType: "standard" },
+            { name: "Game Variety: Universalist", description: "Play 100+ detectable PC games with Discord open", image: "https://cdn.discordapp.com/assets/content/fcc34d343451505c642f3397cec2669a2de3a4a410fb968f794b3a1a0dcd1728.svg", badgeType: "standard" },
         ]
     }
 ];
