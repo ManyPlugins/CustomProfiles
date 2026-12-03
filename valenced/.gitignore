@@ -2,3 +2,5 @@ node_modules/
 plugins/*/build/
 themes/*/build/
 .typecheck/
+pool/
+index.repo.json

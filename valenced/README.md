@@ -34,6 +34,22 @@ npm install          # or: bun install
 npm run build        # bundles plugins/customprofiles/js -> plugins/customprofiles/build/js/index.js
 ```
 
+## Install from the repository (easiest)
+
+The plugin is published as a Valenced plugin repository. On your phone:
+
+**Discord → Settings → Valenced → Plugins → gear icon → Add repository**, then paste:
+
+```
+https://manyplugins.github.io/CustomProfiles/index.json
+```
+
+Then open **Browse Plugins** (+), find **CustomProfiles**, and tap **Install**. Updates
+arrive automatically afterwards.
+
+The index and ZIPs are served by GitHub Pages from the `gh-pages` branch of this
+repository; `pool/` there holds one `<id>@<version>.zip` per release.
+
 ## Package & install
 
 ```bash
@@ -49,6 +65,31 @@ Then either:
 
 Freshly installed plugins start disabled — enable CustomProfiles from the plugin list.
 Enabling it after boot asks for one reload so already-rendered profiles pick up the overrides.
+
+### Publishing an update
+
+```bash
+cd valenced
+npm install
+# bump "version" in plugins/customprofiles/manifest.json
+npm run build
+./gradlew packageCustomprofiles
+
+mkdir -p pool
+cp build/dist/com.manyplugins.customprofiles@<version>.zip pool/
+npx valenced-plugin generate-index --dist pool \
+    --base-url https://manyplugins.github.io/CustomProfiles/pool \
+    --out index.repo.json
+
+# publish to the gh-pages branch
+git worktree add ../gh-pages gh-pages 2>/dev/null || git clone -b gh-pages . ../gh-pages
+cp -r pool/. ../gh-pages/pool/
+cp index.repo.json ../gh-pages/index.json
+cd ../gh-pages && git add -A && git commit -m "Publish <version>" && git push
+```
+
+`index.json` is a pure function of `pool/`: delete a ZIP and regenerate to unpublish a
+version. The client verifies every download against the `sha256` recorded in the index.
 
 ## Project layout
 
