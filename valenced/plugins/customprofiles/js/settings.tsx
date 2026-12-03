@@ -10,9 +10,10 @@ import Page from "@valenced/components/Page";
 import { ToastActionCreators } from "@valenced/discord/actions";
 import { Design } from "@valenced/discord/design";
 import { Clipboard } from "@valenced/externals/react-native-clipboard";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Image, Pressable, ScrollView, View } from "react-native";
 import { PRESETS } from "./badges";
+import { diagnostics, snapshot, subscribeDiagnostics } from "./diagnostics";
 import {
 	DEFAULT_PROFILE,
 	DEFAULT_SETTINGS,
@@ -65,6 +66,10 @@ export default function SettingsComponent({ api }: Props) {
 	const [openCategory, setOpenCategory] = useState<string | null>(null);
 	const [presetName, setPresetName] = useState("");
 	const [importJson, setImportJson] = useState("");
+
+	// Re-render whenever a patch reports in.
+	const [, setDiagTick] = useState(0);
+	useEffect(() => subscribeDiagnostics(() => setDiagTick(t => t + 1)), []);
 
 	const saveProfile = (patch: Partial<ProfileData>) =>
 		storage.set({ profile: { ...profile, ...patch } });
@@ -330,9 +335,70 @@ export default function SettingsComponent({ api }: Props) {
 					/>
 					<TableRow label="Import profile JSON" onPress={importProfile} />
 				</TableRowGroup>
+
+				<TableRowGroup
+					title="Diagnostics"
+					description="Live state of the badge pipeline. Open a profile, then come back here — the counters show what happened. Copy and send it if badges don't render."
+				>
+					<TableRow
+						label={`useBadges: ${stateLabel(diagnostics.modules.useBadges)}`}
+						subLabel={`merges: ${diagnostics.merges} · custom injected: ${diagnostics.customInjected}`}
+					/>
+					<TableRow
+						label={`ProfileBadgeRows: ${stateLabel(diagnostics.modules.ProfileBadgeRows)}`}
+						subLabel={`sentinel source fixes: ${diagnostics.sentinelHits}`}
+					/>
+					<TableRow
+						label={`getProfileBadgeIconUrl: ${stateLabel(diagnostics.modules.getProfileBadgeIconUrl)}`}
+					/>
+					<TableRow
+						label={`getBadgeAssetFromCDN: ${stateLabel(diagnostics.modules.getBadgeAssetFromCDN)}`}
+					/>
+					<TableRow
+						label={`BadgeDirectoryStore: ${stateLabel(diagnostics.modules.BadgeDirectoryStore)}`}
+						subLabel={`catalog hits: ${diagnostics.catalogHits}`}
+					/>
+					<TableRow
+						label={`Badge helpers: ${stateLabel(diagnostics.modules.badgeResolvers)}`}
+						subLabel={`fetchers ${stateLabel(diagnostics.modules.badgeFetchers)} · customize ${stateLabel(diagnostics.modules.badgeCustomize)} · limit ${stateLabel(diagnostics.modules.badgeLimit)}`}
+					/>
+					{diagnostics.lastMerge ? (
+						<TableRow label="Last merge" subLabel={diagnostics.lastMerge} />
+					) : null}
+					{diagnostics.lastSentinel ? (
+						<TableRow label="Last sentinel" subLabel={diagnostics.lastSentinel} />
+					) : null}
+					{diagnostics.lastError ? (
+						<TableRow label="Last error" subLabel={diagnostics.lastError} />
+					) : null}
+					<TableRow
+						label="Copy diagnostics"
+						subLabel="Copies the full report to your clipboard."
+						onPress={() => {
+							Clipboard.setString(snapshot());
+							ToastActionCreators.open("customprofiles-diagnostics", {
+								text: "Diagnostics copied to clipboard",
+								variant: "success",
+							});
+						}}
+					/>
+				</TableRowGroup>
 			</Page>
 		</ScrollView>
 	);
+}
+
+function stateLabel(state: string | undefined): string {
+	switch (state) {
+		case "found":
+			return "hooked";
+		case "missing":
+			return "not on this build";
+		case "failed":
+			return "failed";
+		default:
+			return "waiting…";
+	}
 }
 
 function isoDate(timestamp: number): string {

@@ -6,6 +6,7 @@
  * Client-side only — nothing is ever sent to Discord's API.
  */
 
+import { bindLogger, log, setUserId } from "./diagnostics";
 import { setupBadgePatches } from "./patches/badges";
 import { setupProfilePatches } from "./patches/profile";
 import { DEFAULT_SETTINGS, type Settings } from "./profile";
@@ -18,6 +19,18 @@ export default plugin<{ jsonStorage: Settings }>({
 		default: DEFAULT_SETTINGS,
 	},
 	start(api) {
+		bindLogger(api.logger);
+		log("plugin started");
+
+		try {
+			const store = api.unscoped.discord.flux.Stores.UserStore as unknown as
+				| { getCurrentUser?: () => { id: string } | undefined }
+				| undefined;
+			setUserId(String(store?.getCurrentUser?.()?.id ?? ""));
+		} catch {
+			// Store not ready; the badge patches resolve the id lazily.
+		}
+
 		setupBadgePatches(api);
 		setupProfilePatches(api);
 
