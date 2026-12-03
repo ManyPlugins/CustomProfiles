@@ -207,10 +207,13 @@ export function buildBadges(profile: ProfileData): {
 
 	for (const entry of profile.badges) {
 		if (isNativeBadge(entry) || !entry.image) continue;
+		// The icon is a sentinel the icon-URL hooks resolve to the real image;
+		// Discord itself maps icon hashes to URLs, so this rides its pipeline.
+		const sentinel = customBadgeId(entry.id);
 		custom.push({
-			id: customBadgeId(entry.id),
+			id: sentinel,
 			description: entry.description || entry.name,
-			icon: "dummy",
+			icon: sentinel,
 			iconSrc: entry.image,
 			link: entry.link || undefined,
 			position: entry.position,

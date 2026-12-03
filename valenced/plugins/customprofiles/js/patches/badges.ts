@@ -1,28 +1,30 @@
 /**
  * Badge patches.
  *
- * Merges the configured badges into Discord's own badge list for the current
- * user, and teaches the client's badge helpers about our custom-id badges so
- * nothing crashes when a profile renders or a badge is tapped.
+ * Custom badges ride Discord's own badge pipeline: entries are injected into
+ * `useBadges` and `ProfileBadgeRows` props like any Discord badge, with the
+ * badge's `icon` set to a sentinel derived from our entry id. The client
+ * resolves badge icons through `getProfileBadgeIconUrl` / `getBadgeAssetFromCDN`,
+ * so those are hooked to return our image URL for sentinels and the original
+ * hash-based URL for everything else. No component patching, no name matching,
+ * nothing minification-sensitive.
  *
- * Technique follows the Valenced community plugins (`global-badges`,
- * `fake-nitro`):
- * - `useBadges` is the hook Discord's profile UI reads badges from.
- * - `ProfileBadge` takes `source`/`label` props, so custom-icon badges are
- *   handed an image URL through a JSX-runtime hook.
- * - Badge helpers (`resolveProfileBadgeId`, `getBadgeName`, `fetchBadge`, ...)
- *   are guarded so custom ids pass through instead of throwing.
+ * The badge directory (`BadgeDirectoryStore`) is extended with catalog entries
+ * for the custom badges, so they also show up in the badge directory and the
+ * "Customize your badges" screen, and the six-badge display limit is lifted
+ * while "Show all" is on.
  */
 
 import { Stores, getStore } from "@valenced/discord/flux";
 import { getModules } from "@valenced/modules/finders";
 import { withName, withProps } from "@valenced/modules/finders/filters";
-import { before, instead } from "@valenced/patcher";
-import { React, ReactJSXRuntime } from "@valenced/react";
+import { instead } from "@valenced/patcher";
 import type { PluginApi } from "@valenced/plugins/types";
 import {
 	buildBadges,
+	customBadgeId,
 	isCustomBadgeId,
+	isNativeBadge,
 	mergeBadges,
 	normalizeProfileData,
 	type InjectedBadge,
@@ -41,24 +43,32 @@ interface BadgeNameModule {
 	getBadgeAssetFromCDN(icon: string): string;
 }
 
+interface BadgeIconUrlModule {
+	getProfileBadgeIconUrl(icon: string): string;
+}
+
 interface BadgeFetcherModule {
 	fetchBadge(...args: unknown[]): unknown;
 	fetchBadgeSummary(...args: unknown[]): unknown;
+}
+
+interface BadgeDirectoryStore {
+	getBadges(userId?: string): unknown[];
+	getBadgeById(id: string | number, userId?: string): unknown;
+	emitChange(): void;
+}
+
+interface PendingBadgesModule {
+	setPendingBadgeDisplayOrder(order: (string | number)[]): void;
+	setPendingBadgeVisibility(options: unknown): void;
 }
 
 interface UserStoreLike {
 	getCurrentUser(): { id: string } | undefined;
 }
 
-interface CustomBadgeProps {
-	id: string;
-	userId: string;
-	source: { uri: string };
-	label: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
+interface BadgeLimitModule {
+	MAX_DISPLAYED_PROFILE_BADGES: number;
 }
 
 export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
@@ -87,30 +97,31 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		return currentUserId;
 	};
 
-	const customProps = new Map<string, CustomBadgeProps>();
-
-	/** Builds the merged badge list for the current user, or null to skip. */
-	const injected = (): InjectedBadge[] | null => {
+	/** Sentinel icon -> image URL, for the client's icon-URL helpers. */
+	const iconUrls = (): Map<string, string> => {
 		const profile = getProfile();
-		if (!profile.enabled || profile.badges.length === 0) return null;
-
-		const userId = getCurrentUserId();
-		if (!userId) return null;
-
-		customProps.clear();
-		const { native, custom } = buildBadges(profile);
-		for (const badge of custom) {
-			customProps.set(badge.id, {
-				id: badge.id,
-				userId,
-				source: { uri: badge.iconSrc! },
-				label: badge.description,
-			});
+		const urls = new Map<string, string>();
+		if (!profile.enabled) return urls;
+		for (const entry of profile.badges) {
+			if (isNativeBadge(entry) || !entry.image) continue;
+			urls.set(customBadgeId(entry.id), entry.image);
 		}
-		return [...native, ...custom];
+		return urls;
 	};
 
-	// ---------------------------------------------------------------- useBadges
+	/** Badge entries merged into Discord's lists, or null to skip. */
+	const badgeEntriesFor = (
+		userId: string | undefined,
+	): { entries: InjectedBadge[]; custom: InjectedBadge[] } | null => {
+		const profile = getProfile();
+		if (!userId || userId !== getCurrentUserId()) return null;
+		if (!profile.enabled) return null;
+		const { native, custom } = buildBadges(profile);
+		const entries = [...native, ...custom];
+		return entries.length ? { entries, custom } : null;
+	};
+
+	// ------------------------------------------------------------- useBadges
 	const insteadUseBadges = (args: unknown[], original: unknown): unknown[] => {
 		const result = Reflect.apply(
 			original as (...a: unknown[]) => unknown,
@@ -123,15 +134,17 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 			return result as unknown[];
 		}
 
-		const badges = injected();
+		const badges = badgeEntriesFor(userId);
 		if (!badges) return result as unknown[];
 
 		const nativeIds = new Set(
-			badges.filter(badge => !badge.iconSrc).map(badge => badge.id),
+			badges.entries
+				.filter(badge => !isCustomBadgeId(badge.id))
+				.map(badge => badge.id),
 		);
 		return mergeBadges(
 			result as Record<string, unknown>[],
-			badges,
+			badges.entries,
 			nativeIds,
 		);
 	};
@@ -153,27 +166,103 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	);
 
 	// ------------------------------------------------- custom badge rendering
-	function patchBadgeProps<Args extends [unknown, unknown?, ...unknown[]]>(
-		args: Args,
-	): Args {
-		const component = args[0];
-		const type = isRecord(component) ? component.type : component;
-		const name = typeof type === "function" ? type.name : undefined;
-		if (name !== "ProfileBadge") return args;
+	//
+	// Custom badges need no component patch at all: they ride the normal badge
+	// pipeline (above) with a sentinel icon, and the icon-URL hooks below turn
+	// that sentinel into our image URL wherever Discord renders it — profile
+	// rows, badge directory, customize screen.
 
-		const props = args[1];
-		if (!isRecord(props) || typeof props.id !== "string") return args;
-		if (!isCustomBadgeId(props.id)) return args;
-
-		const custom = customProps.get(props.id);
-		if (custom) args[1] = { ...props, ...custom };
-		return args;
-	}
+	// ------------------------------------------------------ icon URL helpers
+	// Everything that renders a badge icon funnels through one of these, so a
+	// sentinel icon resolves to our image and real hashes resolve as before.
+	cleanup(
+		getModules(
+			withProps<BadgeIconUrlModule>("getProfileBadgeIconUrl"),
+			module => {
+				cleanup(
+					instead(module, "getProfileBadgeIconUrl", function (args, original) {
+						const custom = iconUrls().get(args[0] as string);
+						return custom ?? Reflect.apply(original, this, args);
+					}),
+				);
+			},
+			{ max: 2 },
+		),
+	);
 
 	cleanup(
-		before(ReactJSXRuntime, "jsx", patchBadgeProps),
-		before(ReactJSXRuntime, "jsxs", patchBadgeProps),
-		before(React, "createElement", patchBadgeProps),
+		getModules(
+			withProps<BadgeNameModule>("getBadgeName", "getBadgeAssetFromCDN"),
+			module => {
+				cleanup(
+					instead(module, "getBadgeAssetFromCDN", function (args, original) {
+						const custom = iconUrls().get(args[0] as string);
+						return custom ?? Reflect.apply(original, this, args);
+					}),
+				);
+			},
+			{ max: 2 },
+		),
+	);
+
+	// ------------------------------------------------------- badge directory
+	const catalogFor = (userId: string | undefined) => {
+		const badges = badgeEntriesFor(userId);
+		if (!badges) return [];
+		return badges.custom.map(badge => ({
+			badge_id: badge.id,
+			// Sentinel icon: the URL hooks resolve it to our image wherever the
+			// directory renders icons through them.
+			icon: badge.id,
+			name: badge.description,
+			info_label: badge.description,
+			description: badge.description,
+			owned: true,
+			hidden: false,
+			simple_icon_raster_url: badge.iconSrc,
+			complex_icon_static_url: badge.iconSrc,
+			tiers: [],
+			current_tier: null,
+			next_tier: null,
+			requirements: [],
+		}));
+	};
+
+	cleanup(
+		getStore<BadgeDirectoryStore>("BadgeDirectoryStore", directory => {
+			cleanup(
+				instead(directory, "getBadges", function (args, original) {
+					const result = Reflect.apply(original, this, args);
+					const userId = args[0] ?? getCurrentUserId();
+					if (userId !== getCurrentUserId() || !Array.isArray(result)) {
+						return result;
+					}
+					const custom = catalogFor(userId);
+					const native = result.filter(
+						value =>
+							!(
+								value &&
+								typeof value === "object" &&
+								isCustomBadgeId((value as { badge_id?: unknown }).badge_id)
+							),
+					);
+					return custom.length ? [...native, ...custom] : native;
+				}),
+			);
+			cleanup(
+				instead(directory, "getBadgeById", function (args, original) {
+					if (!isCustomBadgeId(args[0])) {
+						return Reflect.apply(original, this, args);
+					}
+					const userId = args[1] ?? getCurrentUserId();
+					if (userId !== getCurrentUserId()) return undefined;
+					return catalogFor(userId).find(
+						badge => badge.badge_id === args[0],
+					);
+				}),
+			);
+			cleanup(jsonStorage.subscribe(() => directory.emitChange()));
+		}),
 	);
 
 	// ------------------------------------------- badge helper pass-throughs
@@ -232,14 +321,56 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		),
 	);
 
+	// Reordering / hiding in "Customize your badges" must not choke on our ids.
+	cleanup(
+		getModules(
+			withProps<PendingBadgesModule>(
+				"setPendingBadgeDisplayOrder",
+				"setPendingBadgeVisibility",
+			),
+			module => {
+				cleanup(
+					instead(
+						module,
+						"setPendingBadgeDisplayOrder",
+						function (args, original) {
+							const order = args[0];
+							if (
+								!Array.isArray(order) ||
+								!order.some(id => isCustomBadgeId(id))
+							) {
+								return Reflect.apply(original, this, args);
+							}
+							return undefined;
+						},
+					),
+				);
+				cleanup(
+					instead(
+						module,
+						"setPendingBadgeVisibility",
+						function (args, original) {
+							const options = args[0];
+							if (
+								!options ||
+								typeof options !== "object" ||
+								!isCustomBadgeId((options as { badgeId?: unknown }).badgeId)
+							) {
+								return Reflect.apply(original, this, args);
+							}
+							return undefined;
+						},
+					),
+				);
+			},
+		),
+	);
+
 	// ------------------------------------------------------ badge count limit
 	if (jsonStorage.cache?.showAll ?? true) {
 		cleanup(
 			getModules(
-				withProps<Record<string, unknown>>(
-					"MAX_DISPLAYED_PROFILE_BADGES",
-					"getProfileBadgeIconUrl",
-				),
+				withProps<BadgeLimitModule>("MAX_DISPLAYED_PROFILE_BADGES"),
 				module => {
 					const descriptor = Object.getOwnPropertyDescriptor(
 						module,
@@ -266,6 +397,7 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 						),
 					);
 				},
+				{ max: 2 },
 			),
 		);
 	}
