@@ -5,7 +5,7 @@
 	"description": "Local profile overrides: badges, display name, username, bio, pronouns, avatar, banner and account date.",
 	"author": "ManyPlugins",
 	"contributors": [],
-	"version": "1.0.3",
+	"version": "1.0.4",
 	"dependencies": {
 		"valenced.api": {
 			"version": ">=1 <2"

@@ -70,6 +70,7 @@ interface BadgeFetcherModule {
 
 interface ProfileBadgeRowsModule {
 	ProfileBadgeRows: FC<Record<string, unknown>>;
+	default?: unknown;
 }
 
 interface BadgeDirectoryStore {
@@ -98,6 +99,12 @@ interface BadgeElementProps {
 	label?: unknown;
 	badgeSize?: unknown;
 	[key: string]: unknown;
+}
+
+interface CustomBadge {
+	id: string;
+	label: string;
+	source: { uri: string };
 }
 
 type AnyElement = ReactElement<Record<string, any>>;
@@ -294,37 +301,139 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 
 	// ------------------------------------------------ badge rows source fix
 	//
-	// Whatever the rows did with our sentinel icons, hand sentinel badges their
-	// image source directly. Structural matching only.
+	// Two jobs on the rendered rows, matched structurally (minified builds
+	// strip Function.name):
+	//   1. sentinel badges that already reached the rows get their image source
+	//      fixed (covers the data path working but icons resolving to nothing);
+	//   2. if no sentinel reached the rows at all but badge elements exist,
+	//      clone them with our image source and label (covers the data hook
+	//      being absent on this build).
 	cleanup(
 		getModules(
 			withProps<ProfileBadgeRowsModule>("ProfileBadgeRows"),
-			({ ProfileBadgeRows }) => {
+			module => {
 				setModule("ProfileBadgeRows", "found");
 				log("ProfileBadgeRows module found, hooking render");
-				cleanup(
-					insteadJSX(ProfileBadgeRows, ([_type, props, key], jsx) => {
-						const rowsProps = (props ?? {}) as Record<string, unknown>;
-						const type = patchRender(ProfileBadgeRows, rendered => {
-							const urls = iconUrls();
-							if (!urls.size) return rendered;
-							return mapElementTree(rendered, element => {
-								const badgeProps = element.props as BadgeElementProps;
-								if (!isCustomBadgeId(badgeProps?.id)) return undefined;
-								const url = urls.get(badgeProps.id as string);
-								if (!url) return undefined;
-								count("sentinelHits");
-								note("lastSentinel", `${badgeProps.id} -> ${url}`);
-								return { source: { uri: url } };
-							});
-						});
-						return jsx(type, rowsProps, key);
-					}),
-				);
+
+				const hook = (component: FC<Record<string, unknown>>) => {
+					cleanup(
+						insteadJSX(component, ([_type, props, key], jsx) =>
+							jsx(
+								patchRender(component, (rendered, rowsProps) =>
+									fixRowBadges(rendered, rowsProps),
+								),
+								(props ?? {}) as Record<string, unknown>,
+								key,
+							),
+						),
+					);
+				};
+
+				hook(module.ProfileBadgeRows);
+				// The render site may hold the default export instead.
+				if (
+					typeof module.default === "function" &&
+					module.default !== module.ProfileBadgeRows
+				) {
+					hook(module.default as FC<Record<string, unknown>>);
+				}
 			},
 			{ max: 1 },
 		),
 	);
+
+	/** Walks rendered badge rows and fixes or injects our custom badges. */
+	function fixRowBadges(
+		rendered: ReactNode,
+		rowsProps: Record<string, unknown>,
+	): ReactNode {
+		const urls = iconUrls();
+		if (!urls.size) return rendered;
+
+		const userId =
+			typeof rowsProps.userId === "string" ? rowsProps.userId : undefined;
+
+		const customBadges: CustomBadge[] = [];
+		for (const [id, uri] of urls) {
+			customBadges.push({ id, label: labelFor(id), source: { uri } });
+		}
+		if (!customBadges.length) return rendered;
+
+		let sawBadgeElement = false;
+		let sawSentinel = false;
+		const fixed = mapElementTree(rendered, element => {
+			const badgeProps = element.props as BadgeElementProps;
+			if (!isBadgeElement(element)) return undefined;
+			sawBadgeElement = true;
+			if (!isCustomBadgeId(badgeProps.id)) return undefined;
+			sawSentinel = true;
+			const url = urls.get(badgeProps.id as string);
+			if (!url) return undefined;
+			count("sentinelHits");
+			note("lastSentinel", `row:${badgeProps.id} -> ${url}`);
+			log(`row source fix: ${badgeProps.id}`);
+			return { source: { uri: url } };
+		});
+
+		if (sawSentinel || !sawBadgeElement) {
+			note("lastMerge", sawSentinel ? "row: source fixed" : "row: no badges");
+			return fixed;
+		}
+
+		// The data path never delivered our badges, but the rows do render
+		// badge elements: clone one and give it our image and label.
+		const injected = customBadges.map(badge =>
+			cloneElement(findTemplate(fixed)!, {
+				key: `customprofiles-${badge.id}`,
+				id: badge.id,
+				label: badge.label,
+				source: badge.source,
+			}),
+		);
+		note("lastMerge", `row: injected ${injected.length}`);
+		log(`row injection: ${injected.length} badge(s) for ${userId ?? "?"}`);
+		return mapElementTree(fixed, element => {
+			const children = element.props.children;
+			if (!Array.isArray(children)) return undefined;
+			if (!children.some(child => isBadgeElement(child))) return undefined;
+			return {
+				children: [
+					...children.filter(
+						child =>
+							!isBadgeElement(child) || !isCustomBadgeId(child.props.id),
+					),
+					...injected,
+				],
+			};
+		});
+	}
+
+	/** First rendered badge element, used as the clone template. */
+	function findTemplate(node: ReactNode): AnyElement | undefined {
+		if (Array.isArray(node)) {
+			for (const child of node) {
+				const found = findTemplate(child);
+				if (found) return found;
+			}
+			return undefined;
+		}
+		if (!isValidElement(node)) return undefined;
+		if (isBadgeElement(node)) return node as AnyElement;
+		const { children } = (node as AnyElement).props;
+		return findTemplate(children as ReactNode);
+	}
+
+	/** Tooltip text for a sentinel id, from the matching profile entry. */
+	function labelFor(sentinel: string): string {
+		const profile = getProfile();
+		for (const entry of profile.badges) {
+			if (isNativeBadge(entry)) continue;
+			if (customBadgeId(entry.id) === sentinel) {
+				return entry.description || entry.name;
+			}
+		}
+		return sentinel;
+	}
 
 	// ------------------------------------------------------ icon URL helpers
 	cleanup(
