@@ -8,6 +8,10 @@ Overrides: toggle, display name, username, server nick, bio, pronouns, legacy us
 
 Newest badge presets included: evolving **Account Age** (Seed → Primordial), **Streaming** (Newcomer → Phenomenon), **Game Time** (Casual → Eternal), **Game Variety** (Sampler → Universalist), the September 2026 **Nitro new look**, and the **Premium App** bot badge.
 
+## Valenced (Android)
+
+An Android port for [Valenced](https://valenced.app) lives in [`valenced/`](valenced/). It keeps the same overrides and badge presets, client-side only, and builds to an installable plugin ZIP with the Valenced plugin CLI. See [`valenced/README.md`](valenced/README.md) for build and install steps.
+
 No custom status.
 
 ## Install

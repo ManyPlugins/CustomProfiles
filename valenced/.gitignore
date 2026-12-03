@@ -1,0 +1,4 @@
+node_modules/
+plugins/*/build/
+themes/*/build/
+.typecheck/

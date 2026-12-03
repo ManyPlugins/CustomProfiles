@@ -1,0 +1,20 @@
+{
+	"format": 1,
+	"id": "com.manyplugins.customprofiles",
+	"name": "CustomProfiles",
+	"description": "Local profile overrides: badges, display name, username, bio, pronouns, avatar, banner and account date.",
+	"author": "ManyPlugins",
+	"contributors": [],
+	"version": "1.0.0",
+	"dependencies": {
+		"valenced.api": {
+			"version": ">=1 <2"
+		},
+		"discord": {
+			"version": ">=351.1"
+		}
+	},
+	"dist": {
+		"script": "index.js"
+	}
+}
