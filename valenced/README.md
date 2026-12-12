@@ -122,6 +122,12 @@ Valenced plugins patch Discord's internal modules. This plugin:
   and routes SVG badge images through Discord's SVG renderer,
 - adds local catalog entries for native and custom badges and keeps visibility and
   ordering in plugin storage,
+- lets you set games played, game or streaming hours, account years and additional
+  months from each active badge. Empty fields restore automatic values. Custom
+  tooltip text takes precedence over the formatted count; changing a count clears
+  that text. Counts preserve the selected badge tier and artwork,
+- offers per-badge unlock dates and rarity choices, with Automatic retaining
+  Discord's catalog values,
 - overrides profile data through `UserStore`, `UserProfileStore`, the avatar URL module
   and snowflake utilities.
 

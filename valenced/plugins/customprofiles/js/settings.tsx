@@ -17,6 +17,10 @@ import { diagnostics, snapshot, subscribeDiagnostics } from "./diagnostics";
 import {
 	DEFAULT_PROFILE,
 	DEFAULT_SETTINGS,
+	formatBadgeStat,
+	getBadgeStatConfig,
+	normalizeBadgeStatMonths,
+	normalizeBadgeStatValue,
 	normalizeProfileData,
 	type BadgeEntry,
 	type ProfileData,
@@ -55,6 +59,71 @@ function presetToEntry(preset: (typeof PRESETS)[number]["badges"][number]): Badg
 	};
 }
 
+function BadgeStatInput({ badge, months = false, onChange }: { badge: BadgeEntry; months?: boolean; onChange(patch: Partial<BadgeEntry>): void }) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const config = getBadgeStatConfig(badge);
+	if (!config || (months && config.unit !== "years")) return null;
+	const saved = months ? badge.statMonths : badge.statValue;
+	const input = draft ?? (saved == null ? "" : String(saved));
+	const parse = (value: string) => {
+		const text = value.trim().replace(/,/g, "");
+		return /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(text)
+			? months ? normalizeBadgeStatMonths(Number(text)) : normalizeBadgeStatValue(badge, Number(text)) : undefined;
+	};
+	const invalid = input.trim() !== "" && parse(input) == null;
+	return <TextInput
+		label={months ? "Additional months (0–11)" : config.label}
+		value={input}
+		placeholder="Automatic"
+		description="Leave blank to use the automatic value."
+		errorMessage={invalid ? months ? "Enter a whole number from 0 to 11." : "Enter a non-negative number no greater than 9,007,199,254,740,991." : undefined}
+		status={invalid ? "error" : "default"}
+		onChange={value => {
+			setDraft(value);
+			const statValue = parse(value);
+			if (value.trim() && statValue == null) return;
+			onChange(months ? {
+				statMonths: statValue,
+				statValue: normalizeBadgeStatValue({ ...badge, statMonths: statValue }, badge.statValue),
+				tooltipText: undefined,
+			} : { statValue, tooltipText: undefined });
+		}}
+		onBlur={() => setDraft(null)}
+	/>;
+}
+
+function BadgeUnlockDateInput({ badge, onChange }: { badge: BadgeEntry; onChange(patch: Partial<BadgeEntry>): void }) {
+	const [draft, setDraft] = useState<string | null>(null);
+	const input = draft ?? (badge.unlockedAt == null ? "" : isoDate(badge.unlockedAt));
+	const parse = (value: string) => {
+		const text = value.trim();
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return;
+		const parsed = parseDate(text);
+		if (parsed != null && isoDate(parsed) === text) return parsed;
+	};
+	const invalid = input.trim() !== "" && parse(input) == null;
+	return <TextInput
+		label="Unlocked date"
+		value={input}
+		placeholder="Automatic (YYYY-MM-DD)"
+		description="Leave blank to use the automatic date."
+		errorMessage={invalid ? "Enter a valid date as YYYY-MM-DD." : undefined}
+		status={invalid ? "error" : "default"}
+		onChange={value => {
+			setDraft(value);
+			const unlockedAt = parse(value);
+			if (value.trim() && unlockedAt == null) return;
+			onChange({ unlockedAt });
+		}}
+		onBlur={() => setDraft(null)}
+	/>;
+}
+
+const RARITY_OPTIONS: { label: string; value: BadgeEntry["rarity"] }[] = [
+	{ label: "Automatic", value: undefined }, { label: "Common", value: 1 },
+	{ label: "Rare", value: 2 }, { label: "Epic", value: 3 }, { label: "Mythic", value: 5 },
+];
+
 export default function SettingsComponent({ api }: Props) {
 	const { jsonStorage: storage } = api;
 	const settings = storage.use();
@@ -79,6 +148,8 @@ export default function SettingsComponent({ api }: Props) {
 
 	const removeBadge = (id: string) =>
 		saveProfile({ badges: profile.badges.filter(badge => badge.id !== id) });
+	const updateBadge = (id: string, patch: Partial<BadgeEntry>) =>
+		saveProfile({ badges: profile.badges.map(badge => badge.id === id ? { ...badge, ...patch } : badge) });
 
 	const saveNamedPreset = async () => {
 		const name = presetName.trim();
@@ -263,18 +334,41 @@ export default function SettingsComponent({ api }: Props) {
 
 				<TableRowGroup
 					title="Active badges"
-					description="Tap a badge to remove it. Only the highest Nitro and boost tier are shown, like Discord does."
+					description="Edit badge counts and tooltip text below. Tap a badge name to remove it. Only the highest Nitro and boost tier are shown."
 				>
 					{profile.badges.length === 0 ? (
 						<TableRow label="No badges added yet" />
 					) : (
 						profile.badges.map(badge => (
-							<TableRow
-								key={badge.id}
-								label={badge.name || "Badge"}
-								subLabel={badge.description}
-								onPress={() => removeBadge(badge.id)}
-							/>
+							<View key={badge.id} style={{ gap: 8 }}>
+								<TableRow
+									label={badge.name || "Badge"}
+									subLabel={badge.tooltipText ?? formatBadgeStat(badge) ?? badge.description}
+									onPress={() => removeBadge(badge.id)}
+								/>
+								<BadgeStatInput badge={badge} onChange={patch => updateBadge(badge.id, patch)} />
+								<BadgeStatInput badge={badge} months onChange={patch => updateBadge(badge.id, patch)} />
+								<TextInput
+									label="Tooltip text"
+									value={badge.tooltipText ?? ""}
+									placeholder="Automatic badge details"
+									description="Optional text shown below the badge tier."
+									onChange={value => updateBadge(badge.id, { tooltipText: value || undefined })}
+								/>
+								<BadgeUnlockDateInput badge={badge} onChange={patch => updateBadge(badge.id, patch)} />
+								<Text variant="text-sm/medium">Rarity</Text>
+								<View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+									{RARITY_OPTIONS.map(option => <Pressable
+										key={option.label}
+										accessibilityRole="radio"
+										accessibilityState={{ checked: badge.rarity === option.value }}
+										onPress={() => updateBadge(badge.id, { rarity: option.value })}
+										style={{ padding: 8, borderRadius: 8, borderWidth: 1, borderColor: badge.rarity === option.value ? "#5865F2" : "transparent" }}
+									>
+										<Text variant="text-xs/medium">{badge.rarity === option.value ? "✓ " : ""}{option.label}</Text>
+									</Pressable>)}
+								</View>
+							</View>
 						))
 					)}
 				</TableRowGroup>

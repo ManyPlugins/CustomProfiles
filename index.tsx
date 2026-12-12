@@ -50,6 +50,10 @@ interface BadgeEntry {
     largeImage?: string;
     animatedImage?: string;
     tooltipText?: string;
+    statValue?: number;
+    statMonths?: number;
+    unlockedAt?: number;
+    rarity?: number;
 }
 
 interface NameplateData {
@@ -244,8 +248,8 @@ const PRESETS: { category: string; badges: PresetBadge[]; }[] = [
         badges: [
             { name: "Account Age: Seed", description: "Having a Discord account for 1 year", image: "https://cdn.discordapp.com/assets/content/dda73966211a0c16533f8fcd9f1f27c27a628ef562927270e79df9b9c5e6cb12.svg", badgeType: "standard" },
             { name: "Account Age: Sprout", description: "Having a Discord account for 2 years", image: "https://cdn.discordapp.com/assets/content/74e1884f930b0d69986f92aeea77d3ff3d3d00c540f386b63e6ebb382d5e927d.svg", badgeType: "standard" },
-            { name: "Account Age: Bud", description: "Having a Discord account for 3 years", image: "https://cdn.discordapp.com/assets/content/217dab12dcb72d4c95f2863e9dddd5c42003345a001684ea55a736172f32eea1.svg", badgeType: "standard" },
-            { name: "Account Age: Sapling", description: "Having a Discord account for 4 years", image: "https://cdn.discordapp.com/assets/content/26b89419a4f562ab31a1a72eac04833aa1026af937f1d53c088ec258df3db84b.svg", badgeType: "standard" },
+            { name: "Account Age: Sapling", description: "Having a Discord account for 3 years", image: "https://cdn.discordapp.com/assets/content/217dab12dcb72d4c95f2863e9dddd5c42003345a001684ea55a736172f32eea1.svg", badgeType: "standard" },
+            { name: "Account Age: Bud", description: "Having a Discord account for 4 years", image: "https://cdn.discordapp.com/assets/content/26b89419a4f562ab31a1a72eac04833aa1026af937f1d53c088ec258df3db84b.svg", badgeType: "standard" },
             { name: "Account Age: Blossom", description: "Having a Discord account for 5 years", image: "https://cdn.discordapp.com/assets/content/1db184b6d10a61a37dc30efdc74d587560fac5291c8bb329977e93bb5a312602.svg", badgeType: "standard" },
             { name: "Account Age: Redwood", description: "Having a Discord account for 6 years", image: "https://cdn.discordapp.com/assets/content/6b0f2ed5be272942eeabea3a0289027d164c7b1ce6a76166d1c928a57db762c5.svg", badgeType: "standard" },
             { name: "Account Age: Sequoia", description: "Having a Discord account for 7 years", image: "https://cdn.discordapp.com/assets/content/c095e3e73591843a22dc979d1fcfe3d6cf6841d1f51387d208d19f8bed01deb7.svg", badgeType: "standard" },
@@ -1115,7 +1119,7 @@ function isNativeBadge(entry: BadgeEntry): boolean {
 
 function findPresetForBadge(entry: BadgeEntry): PresetBadge | undefined {
     const presets = PRESETS.flatMap(cat => cat.badges);
-    const exact = presets.find(p => p.name === entry.name || p.image === entry.image);
+    const exact = presets.find(p => p.name === entry.name) ?? presets.find(p => p.image === entry.image);
     if (exact) return exact;
     for (const cat of PRESETS) {
         const byId = entry.discordBadgeId
@@ -1137,6 +1141,10 @@ function migrateBadge(entry: BadgeEntry): BadgeEntry {
         largeImage: typeof entry.largeImage === "string" ? entry.largeImage : undefined,
         animatedImage: typeof entry.animatedImage === "string" ? entry.animatedImage : undefined,
         tooltipText: typeof entry.tooltipText === "string" ? entry.tooltipText : undefined,
+        statValue: normalizeBadgeStatValue(entry, entry.statValue),
+        statMonths: normalizeBadgeStatMonths(entry.statMonths),
+        unlockedAt: typeof entry.unlockedAt === "number" && Number.isFinite(entry.unlockedAt) && Math.abs(entry.unlockedAt) < 8.64e15 ? entry.unlockedAt : undefined,
+        rarity: [1, 2, 3, 5].includes(entry.rarity ?? 0) ? entry.rarity : undefined,
     };
     // Force remove discordBadgeId and discordIcon for lastmeadow and orbs badges
     if ((entry.badgeType as string) === "lastmeadow" || (entry.badgeType as string) === "orbs") {
@@ -1152,6 +1160,8 @@ function migrateBadge(entry: BadgeEntry): BadgeEntry {
 
     const migrated: BadgeEntry = {
         ...entry,
+        description: (entry.name === "Account Age: Bud" && entry.description === "Having a Discord account for 3 years")
+            || (entry.name === "Account Age: Sapling" && entry.description === "Having a Discord account for 4 years") ? preset.description : entry.description,
         discordBadgeId: preset.discordBadgeId,
         discordIcon: preset.discordIcon,
         badgeType: preset.badgeType,
@@ -1402,6 +1412,7 @@ function mergeProfileBadges(userId: string, existing: UserProfile["badges"], pro
     }
     const injected = entries.map(entry => ({
         ...toNativeBadge(entry, profile.legacyUsername),
+        description: entry.tooltipText ?? formatBadgeStat(entry) ?? toNativeBadge(entry, profile.legacyUsername).description,
         id: customBadgeId(userId, entry),
         iconSrc: entry.image,
         name: entry.name,
@@ -1440,6 +1451,43 @@ function badgeLabelKey(label: string): string {
     return label.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+function getBadgeStatConfig(entry: BadgeEntry) {
+    switch (entryBadgeFamily(entry)) {
+        case "18": return { label: "Account age (years)", unit: "years", noun: "year", suffix: "", step: entry.statMonths == null ? "any" : "1" };
+        case "19": return { label: "Hours streamed", unit: "hours", noun: "hour", suffix: "streamed", step: "any" };
+        case "20": return { label: "Hours played", unit: "hours", noun: "hour", suffix: "of games played", step: "any" };
+        case "21": return { label: "Games played", unit: "games", noun: "game", suffix: "played", step: "1" };
+    }
+}
+
+function normalizeBadgeStatValue(entry: BadgeEntry, value: unknown): number | undefined {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return;
+    const normalized = value === 0 ? 0 : value;
+    const unit = getBadgeStatConfig(entry)?.unit;
+    return unit === "games" || (unit === "years" && normalizeBadgeStatMonths(entry.statMonths) != null) ? Math.floor(normalized) : normalized;
+}
+
+function normalizeBadgeStatMonths(value: unknown): number | undefined {
+    if (typeof value !== "number" || !Number.isInteger(value) || value < 0 || value > 11) return;
+    return value === 0 ? 0 : value;
+}
+
+function formatBadgeStat(entry: BadgeEntry): string | undefined {
+    const config = getBadgeStatConfig(entry);
+    const months = config?.unit === "years" ? normalizeBadgeStatMonths(entry.statMonths) : undefined;
+    const value = normalizeBadgeStatValue(entry, entry.statValue) ?? (months != null ? 0 : undefined);
+    if (!config || value == null) return;
+    const label = `${value.toLocaleString("en-US", { maximumFractionDigits: 20 })} ${config.noun}${value === 1 ? "" : "s"} ${config.suffix}`.trim();
+    return months == null ? label : `${label}, ${months} month${months === 1 ? "" : "s"}`;
+}
+
+interface LocalBadgeStat {
+    unit?: string;
+    value?: number;
+    current?: number;
+    [key: string]: unknown;
+}
+
 function toDirectoryBadge(userId: string, entry: BadgeEntry, profile: ProfileData, native?: LocalDirectoryBadge): LocalDirectoryBadge {
     const modern = /^(Account Age|Streaming|Game Time|Game Variety):\s*(.+)$/.exec(entry.name);
     const tierName = modern?.[2];
@@ -1459,37 +1507,68 @@ function toDirectoryBadge(userId: string, entry: BadgeEntry, profile: ProfileDat
         milestone_text: entry.description,
     } : undefined;
     const selectedTier = tier ?? fallbackTier;
-    const description = toNativeBadge(entry, profile.legacyUsername).description;
+    const preset = modern ? findPresetForBadge(entry) : undefined;
+    const description = modern && preset?.description === entry.description && typeof native?.description === "string"
+        ? native.description : toNativeBadge(entry, profile.legacyUsername).description;
     const amount = /[\d,]+/.exec(entry.description)?.[0];
     const activityLabel = modern?.[1] === "Game Variety" && amount ? `${amount} games played`
         : (modern?.[1] === "Game Time" || modern?.[1] === "Streaming") && amount ? `${amount} hours`
             : description;
-    const infoLabel = entry.tooltipText ?? (useNativeArtwork && typeof native?.info_label === "string" ? native.info_label : activityLabel);
+    const statLabel = formatBadgeStat(entry);
+    const infoLabel = entry.tooltipText ?? statLabel ?? (useNativeArtwork && typeof native?.info_label === "string" ? native.info_label : activityLabel);
+    let stats = sameTier ? native?.stats as LocalBadgeStat[] | undefined : undefined;
+    let progress = sameTier ? native?.progress as LocalBadgeStat[] | undefined : undefined;
+    const statConfig = getBadgeStatConfig(entry);
+    const statMonths = statConfig?.unit === "years" ? normalizeBadgeStatMonths(entry.statMonths) : undefined;
+    const statValue = normalizeBadgeStatValue(entry, entry.statValue) ?? (statMonths != null ? 0 : undefined);
+    if (statConfig && statValue != null) {
+        stats = Array.isArray(stats) ? stats.map(stat => stat.unit === statConfig.unit ? { ...stat, value: statValue } : stat) : [];
+        if (!stats.some(stat => stat.unit === statConfig.unit)) stats.push({ unit: statConfig.unit, value: statValue });
+        if (Array.isArray(progress)) progress = progress.map(stat => stat.unit === statConfig.unit ? { ...stat, current: statValue } : stat);
+        if (statMonths != null) {
+            stats = stats.map(stat => stat.unit === "months" ? { ...stat, value: statMonths } : stat);
+            if (!stats.some(stat => stat.unit === "months")) stats.push({ unit: "months", value: statMonths });
+            if (Array.isArray(progress)) progress = progress.map(stat => stat.unit === "months" ? { ...stat, current: statMonths } : stat);
+        }
+    }
     const complexImage = entry.largeImage || tier?.complex_icon_static_url
         || (useNativeArtwork && typeof native?.complex_icon_static_url === "string" ? native.complex_icon_static_url : undefined)
         || entry.image;
     const animatedImage = entry.animatedImage || (!entry.largeImage ? tier?.complex_icon_animated_url
         || (useNativeArtwork && typeof native?.complex_icon_animated_url === "string" ? native.complex_icon_animated_url : undefined) : undefined);
+    const selectedTierOverrides = {
+        complex_icon_static_url: complexImage, complex_icon_animated_url: animatedImage,
+        ...(entry.rarity != null ? { rarity: entry.rarity } : {})
+    };
+    const obtainedAt = entry.unlockedAt != null ? new Date(entry.unlockedAt).toISOString()
+        : sameTier && typeof native?.obtained_at === "string" ? native.obtained_at
+            : entry.sinceDate != null ? new Date(entry.sinceDate).toISOString() : undefined;
+    const tierDates = native?.tier_obtained_at && typeof native.tier_obtained_at === "object" ? native.tier_obtained_at : {};
     return {
         ...native,
         badge_id: customBadgeId(userId, entry),
+        native_badge_id: Number(entryBadgeFamily(entry)) || undefined,
+        custom_profiles_user_id: userId,
         name: modern ? (native?.name ?? modern[1]) : entry.name,
         description,
         info_label: infoLabel,
-        rarity: native?.rarity ?? 1,
+        rarity: entry.rarity ?? tier?.rarity ?? native?.rarity ?? 1,
         simple_icon_url: entry.image,
         simple_icon_raster_url: entry.image,
         complex_icon_static_url: complexImage,
         complex_icon_animated_url: animatedImage,
         owned: true, hidden: false, is_earnable: false, has_updates: false,
         previous_acked_tier: null,
-        obtained_at: entry.sinceDate ? new Date(entry.sinceDate).toISOString() : undefined,
-        tiers: tier ? nativeTiers.map((value, index) => ({ ...value, owned: index <= nativeTiers.indexOf(tier) }))
-            : selectedTier ? [ { ...selectedTier, owned: true } ] : [],
-        current_tier: selectedTier?.key ?? null, next_tier: null,
+        obtained_at: obtainedAt,
+        tier_obtained_at: entry.unlockedAt != null && selectedTier ? { ...tierDates, [selectedTier.key]: obtainedAt } : native?.tier_obtained_at,
+        tiers: tier ? nativeTiers.map((value, index) => ({
+            ...value, owned: index <= nativeTiers.indexOf(tier),
+            ...(value.key === tier.key ? selectedTierOverrides : {})
+        })) : selectedTier ? [ { ...selectedTier, owned: true, ...selectedTierOverrides } ] : [],
+        current_tier: selectedTier?.key ?? null, next_tier: tier ? nativeTiers[nativeTiers.indexOf(tier) + 1]?.key ?? null : null,
         requirements: native?.requirements ?? [],
-        stats: sameTier ? native?.stats : undefined,
-        progress: sameTier ? native?.progress : undefined,
+        stats,
+        progress,
     };
 }
 
@@ -1513,6 +1592,25 @@ function getDirectoryBadge(badgeId: unknown, userId?: string): LocalDirectoryBad
     if (!isCustomBadgeId(badgeId)) return;
     const directory = fluxStores.get("BadgeDirectoryStore") as (object & { getBadges(userId?: string): LocalDirectoryBadge[]; }) | undefined;
     return mergeDirectoryBadges(userId, directory?.getBadges(userId) ?? []).find(b => b.badge_id === badgeId);
+}
+
+function getComparisonBadgeId(badge: LocalDirectoryBadge, viewerId?: string): string | number {
+    const family = badge.native_badge_id;
+    if (isCustomBadgeId(badge.badge_id) && typeof badge.custom_profiles_user_id === "string"
+        && viewerId && viewerId !== badge.custom_profiles_user_id
+        && typeof family === "number" && Number.isInteger(family) && family >= 1 && family <= 23) return family;
+    return badge.badge_id;
+}
+
+function getComparisonLabel(badge: LocalDirectoryBadge): string | undefined {
+    if (!isCustomBadgeId(badge.badge_id)) return;
+    const family = badge.native_badge_id;
+    if (family === 18) return typeof badge.info_label === "string" ? badge.info_label : undefined;
+    const unit = family === 21 ? "games" : family === 19 || family === 20 ? "hours" : undefined;
+    if (!unit || !Array.isArray(badge.stats)) return;
+    const value = (badge.stats as LocalBadgeStat[]).find(stat => stat.unit === unit)?.value;
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return;
+    return `${value.toLocaleString("en-US", { maximumFractionDigits: 20 })} ${value === 1 ? unit.slice(0, -1) : unit}`;
 }
 
 function emitProfileChanges() {
@@ -1830,8 +1928,16 @@ function ProfileEditor() {
         }
     };
 
-    const updateBadge = (id: string, field: keyof BadgeEntry, value: string | undefined) =>
+    const updateBadge = (id: string, field: keyof BadgeEntry, value: string | number | undefined) =>
         save({ ...profile, badges: profile.badges.map(b => b.id === id ? { ...b, [field]: value } : b) });
+
+    const updateBadgeStat = (entry: BadgeEntry, value: number) =>
+        save({ ...profile, badges: profile.badges.map(b => b.id === entry.id
+            ? { ...b, statValue: normalizeBadgeStatValue(b, value), tooltipText: undefined } : b) });
+
+    const updateBadgeMonths = (entry: BadgeEntry, value: number) =>
+        save({ ...profile, badges: profile.badges.map(b => b.id === entry.id
+            ? { ...b, statMonths: normalizeBadgeStatMonths(value), tooltipText: undefined } : b) });
 
     const updateBadgeSinceDate = (id: string, value: string) =>
         save({
@@ -2500,6 +2606,50 @@ function ProfileEditor() {
                     <Text>Tooltip text</Text>
                     <input style={inputStyle} value={badge.tooltipText ?? ""} placeholder="Automatic badge details (e.g. 250 games played)" onChange={e => updateBadge(badge.id, "tooltipText", e.target.value || undefined)} />
 
+                    {getBadgeStatConfig(badge) && (
+                        <>
+                            <Text>{getBadgeStatConfig(badge)?.label}</Text>
+                            <input
+                                type="number"
+                                min={0}
+                                max={Number.MAX_SAFE_INTEGER}
+                                step={getBadgeStatConfig(badge)?.step}
+                                aria-label={`${getBadgeStatConfig(badge)?.label} for ${badge.name}`}
+                                style={inputStyle}
+                                value={badge.statValue ?? ""}
+                                placeholder="Automatic"
+                                onChange={e => updateBadgeStat(badge, e.currentTarget.valueAsNumber)}
+                            />
+                            <Text style={{ fontSize: "12px", color: "var(--text-muted)" }}>
+                                {formatBadgeStat(badge) ?? "Leave blank to use the automatic value."}
+                            </Text>
+                        </>
+                    )}
+
+                    {getBadgeStatConfig(badge)?.unit === "years" && (
+                        <>
+                            <Text>Additional months</Text>
+                            <input type="number" min={0} max={11} step={1} style={inputStyle}
+                                aria-label={`Additional account age months for ${badge.name}`}
+                                value={badge.statMonths ?? ""} placeholder="Automatic"
+                                onChange={e => updateBadgeMonths(badge, e.currentTarget.valueAsNumber)} />
+                        </>
+                    )}
+
+                    <Text>Unlocked date</Text>
+                    <input type="date" style={inputStyle} aria-label={`Unlocked date for ${badge.name}`}
+                        value={timestampToDateInput(badge.unlockedAt)}
+                        onChange={e => updateBadge(badge.id, "unlockedAt", dateInputToTimestamp(e.target.value) ?? undefined)} />
+                    <Text>Rarity</Text>
+                    <select style={inputStyle} aria-label={`Rarity for ${badge.name}`}
+                        value={badge.rarity ?? ""} onChange={e => updateBadge(badge.id, "rarity", e.target.value ? Number(e.target.value) : undefined)}>
+                        <option value="">Automatic</option>
+                        <option value={1}>Common</option>
+                        <option value={2}>Rare</option>
+                        <option value={3}>Epic</option>
+                        <option value={5}>Mythic</option>
+                    </select>
+
                     {(badge.badgeType === "nitro" || badge.badgeType === "boost") && (
                         <>
                             <Text>{badge.badgeType === "nitro" ? "Subscriber Since" : "Boosting Since"}</Text>
@@ -2663,6 +2813,19 @@ export default definePlugin({
             ]
         },
         {
+            find: "BadgeSocialComparison",
+            replacement: [
+                {
+                    match: /function \i\((\i)\)\{(?=if\(\1\.badge_id===\i\.\$\.PREMIUM_TENURE\|\|\1\.badge_id===\i\.\$\.GUILD_BOOSTER\)return function)/,
+                    replace: "$&const customProfilesLabel=$self.getComparisonLabel($1);if(customProfilesLabel!==undefined)return customProfilesLabel;"
+                },
+                {
+                    match: /getBadgeById\((\i)\.badge_id,(\i)\)(?=:void 0,\[\1,\2\]\))/,
+                    replace: "getBadgeById($self.getComparisonBadgeId($1,$2),$2)"
+                }
+            ]
+        },
+        {
             find: "premium_tenure_72_month_v2:1",
             replacement: [
                 {
@@ -2739,6 +2902,8 @@ export default definePlugin({
     getOwnAvatarDecoration,
     mergeDirectoryBadges,
     getDirectoryBadge,
+    getComparisonBadgeId,
+    getComparisonLabel,
     isCustomBadgeId,
     resolveNativeBadgeId,
     saveBadgeOrder,

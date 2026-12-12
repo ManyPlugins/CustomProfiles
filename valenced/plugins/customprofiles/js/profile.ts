@@ -5,7 +5,7 @@
  * leave the device (no sync API exists on mobile).
  */
 
-import type { BadgeType } from "./badges";
+import { PRESETS, type BadgeType } from "./badges.ts";
 
 export interface BadgeEntry {
 	id: string;
@@ -20,6 +20,11 @@ export interface BadgeEntry {
 	sinceDate?: number | null;
 	level?: number | null;
 	appName?: string | null;
+	statValue?: number;
+	statMonths?: number;
+	tooltipText?: string;
+	unlockedAt?: number;
+	rarity?: 1 | 2 | 3 | 5;
 }
 
 export interface ProfileData {
@@ -129,6 +134,54 @@ function badgeFamily(entry: BadgeEntry): string | undefined {
 	return undefined;
 }
 
+export interface BadgeStatConfig {
+	unit: "years" | "hours" | "games";
+	label: string;
+	noun: string;
+	suffix: string;
+	step: string;
+}
+
+export function getBadgeStatConfig(entry: BadgeEntry): BadgeStatConfig | undefined {
+	const configs: Partial<Record<string, BadgeStatConfig>> = {
+		"18": { unit: "years", label: "Account age (years)", noun: "year", suffix: "", step: entry.statMonths == null ? "any" : "1" },
+		"19": { unit: "hours", label: "Hours streamed", noun: "hour", suffix: "streamed", step: "any" },
+		"20": { unit: "hours", label: "Hours played", noun: "hour", suffix: "of games played", step: "any" },
+		"21": { unit: "games", label: "Games played", noun: "game", suffix: "played", step: "1" },
+	};
+	return configs[badgeFamily(entry) ?? ""];
+}
+
+export function normalizeBadgeStatValue(entry: BadgeEntry, value: unknown): number | undefined {
+	if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) return;
+	if (value === 0) return 0;
+	const unit = getBadgeStatConfig(entry)?.unit;
+	return unit === "games" || (unit === "years" && normalizeBadgeStatMonths(entry.statMonths) != null) ? Math.floor(value) : value;
+}
+
+export function normalizeBadgeStatMonths(value: unknown): number | undefined {
+	if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 11) return value === 0 ? 0 : value;
+}
+
+function normalizeBadgeUnlockedAt(value: unknown): number | undefined {
+	if (typeof value === "number" && Number.isFinite(value) && Math.abs(value) < 8.64e15) return value;
+}
+
+function normalizeBadgeRarity(value: unknown): BadgeEntry["rarity"] {
+	if (value === 1 || value === 2 || value === 3 || value === 5) return value;
+}
+
+export function formatBadgeStat(entry: BadgeEntry): string | undefined {
+	const config = getBadgeStatConfig(entry);
+	const months = config?.unit === "years" ? normalizeBadgeStatMonths(entry.statMonths) : undefined;
+	const value = normalizeBadgeStatValue(entry, entry.statValue) ?? (months != null ? 0 : undefined);
+	if (!config || value == null) return;
+	const amount = value.toLocaleString("en-US", { maximumFractionDigits: 20 });
+	const label = `${amount} ${config.noun}${value === 1 ? "" : "s"}`;
+	if (months != null) return `${label}, ${months} month${months === 1 ? "" : "s"}`;
+	return config.suffix ? `${label} ${config.suffix}` : label;
+}
+
 export function customBadgeId(entryId: string): string {
 	return `${CUSTOM_BADGE_PREFIX}${entryId}`;
 }
@@ -207,6 +260,7 @@ export function toNativeBadge(
 	if (entry.discordBadgeId === "legacy_username" && legacyUsername) {
 		description = `Originally known as ${legacyUsername}`;
 	}
+	description = entry.tooltipText ?? formatBadgeStat(entry) ?? description;
 
 	return {
 		id: entry.discordBadgeId!,
@@ -262,7 +316,7 @@ export function buildBadges(profile: ProfileData): {
 		custom.push({
 			id: sentinel,
 			family: badgeFamily(entry),
-			description: entry.description || entry.name,
+			description: entry.tooltipText ?? formatBadgeStat(entry) ?? (entry.description || entry.name),
 			icon: sentinel,
 			iconSrc: entry.image,
 			link: entry.link || undefined,
@@ -395,6 +449,39 @@ export function buildBadgeCatalog(profile: ProfileData, nativeCatalog: unknown[]
 		if (!inheritState) {
 			delete metadata.stats;
 			delete metadata.progress;
+			delete metadata.obtained_at;
+		}
+		const statConfig = getBadgeStatConfig(entry);
+		const months = statConfig?.unit === "years" ? normalizeBadgeStatMonths(entry.statMonths) : undefined;
+		const statValue = normalizeBadgeStatValue(entry, entry.statValue) ?? (months != null ? 0 : undefined);
+		if (statConfig && statValue != null) {
+			const overrides = new Map([[statConfig.unit as string, statValue]]);
+			if (months != null) overrides.set("months", months);
+			const remaining = new Set(overrides.keys());
+			const stats = Array.isArray(metadata.stats) ? metadata.stats : [];
+			metadata.stats = stats.map(value => {
+				if (!catalogEntry(value) || typeof value.unit !== "string" || !overrides.has(value.unit)) return value;
+				remaining.delete(value.unit);
+				return { ...value, value: overrides.get(value.unit) };
+			});
+			for (const unit of remaining) (metadata.stats as unknown[]).push({ unit, value: overrides.get(unit) });
+			if (Array.isArray(metadata.progress)) {
+				metadata.progress = metadata.progress.map(value => catalogEntry(value) && typeof value.unit === "string" && overrides.has(value.unit)
+					? { ...value, current: overrides.get(value.unit) } : value);
+			}
+		}
+		const unlockedAt = normalizeBadgeUnlockedAt(entry.unlockedAt);
+		const presets = title.tierName ? PRESETS.flatMap(category => category.badges) : [];
+		const preset = presets.find(value => value.name === entry.name) ?? presets.find(value => value.image === entry.image);
+		const description = preset?.description === entry.description && typeof original?.description === "string"
+			? original.description : tier?.description || (inheritState ? original?.description : undefined) || entry.description || badge.description;
+		if (unlockedAt != null) {
+			const date = new Date(unlockedAt).toISOString();
+			metadata.obtained_at = date;
+			if (tier?.key != null) metadata.tier_obtained_at = {
+				...(catalogEntry(metadata.tier_obtained_at) ? metadata.tier_obtained_at : {}),
+				[tier.key]: date,
+			};
 		}
 		return {
 			...metadata,
@@ -403,8 +490,9 @@ export function buildBadgeCatalog(profile: ProfileData, nativeCatalog: unknown[]
 			family: badge.family,
 			icon: badge.icon,
 			name: original?.name || title.name,
-			info_label: inheritState ? original?.info_label ?? "" : activityLabel(entry),
-			description: tier?.description || (inheritState ? original?.description : undefined) || entry.description || badge.description,
+			info_label: entry.tooltipText ?? formatBadgeStat(entry) ?? (inheritState ? original?.info_label ?? "" : activityLabel(entry)),
+			rarity: normalizeBadgeRarity(entry.rarity) ?? normalizeBadgeRarity(tier?.rarity) ?? original?.rarity ?? 1,
+			description,
 			owned: true,
 			hidden: hidden.has(badge.id),
 			is_earnable: original?.is_earnable ?? false,
@@ -415,7 +503,10 @@ export function buildBadgeCatalog(profile: ProfileData, nativeCatalog: unknown[]
 				?? (useOriginalArt ? original?.complex_icon_static_url : undefined) ?? badge.iconSrc,
 			complex_icon_animated_url: tier?.complex_icon_animated_url
 				?? (useOriginalArt ? original?.complex_icon_animated_url : undefined),
-			tiers,
+			tiers: tiers.map((value, index) => ({
+				...value, owned: value === fallbackTier || (selectedIndex >= 0 && index <= selectedIndex),
+				...(value.key === tier?.key && entry.rarity != null ? { rarity: entry.rarity } : {}),
+			})),
 			current_tier: tier?.key ?? null,
 			next_tier: selectedIndex >= 0 ? nativeTiers[selectedIndex + 1]?.key ?? null : null,
 			requirements: original?.requirements ?? [],
@@ -559,7 +650,21 @@ export function normalizeProfileData(data: unknown): ProfileData {
 			? profile.badges.filter((badge): badge is BadgeEntry =>
 				Boolean(badge && typeof badge === "object" && typeof badge.id === "string"
 					&& typeof badge.name === "string" && typeof badge.image === "string"))
-				.map(badge => ({ ...badge, position: badge.position === "START" ? "START" : "END" }))
+				.map(badge => {
+					const ageTier = badge.name === "Account Age: Bud" || badge.name === "Account Age: Sapling"
+						? PRESETS.flatMap(category => category.badges).find(value => value.name === badge.name) : undefined;
+					const oldDescription = badge.name === "Account Age: Bud" ? "Having a Discord account for 3 years" : "Having a Discord account for 4 years";
+					return {
+						...badge,
+						...(ageTier ? { image: ageTier.image, description: badge.description === oldDescription ? ageTier.description : badge.description } : {}),
+						position: badge.position === "START" ? "START" : "END",
+						statValue: normalizeBadgeStatValue(badge, badge.statValue),
+						statMonths: getBadgeStatConfig(badge)?.unit === "years" ? normalizeBadgeStatMonths(badge.statMonths) : undefined,
+						tooltipText: typeof badge.tooltipText === "string" ? badge.tooltipText : undefined,
+						unlockedAt: normalizeBadgeUnlockedAt(badge.unlockedAt),
+						rarity: normalizeBadgeRarity(badge.rarity),
+					};
+				})
 			: [],
 		badgeDisplayOrder: Array.isArray(profile.badgeDisplayOrder)
 			? [...new Set(profile.badgeDisplayOrder.filter(id => typeof id === "string"))] : [],

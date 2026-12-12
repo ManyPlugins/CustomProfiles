@@ -27,6 +27,14 @@ The editor also offers tooltip text, large image and animated image overrides. W
 matching catalog artwork, the row icon is used as a fallback. Activity counts default
 to the selected tier's preset amount; matching native tiers keep their real count.
 
+Under **Your Badges**, edit games played, hours played or streamed, and account age
+in years and months. You can also set the unlocked date and rarity. These values
+update the profile tooltip and badge details together; clearing a field restores
+the automatic value. Numeric edits also reset a manual tooltip text override.
+The comparison cards use the same counts and the viewer's corresponding badge.
+Discord must have enabled badge comparisons, and both users must have that badge
+available in their local catalog.
+
 Overrides do not grant server-side badges. The existing optional **syncEnabled** setting
 shares profile overrides with the configured sync service so other plugin users can see
 them. Turn it off for local-only use.

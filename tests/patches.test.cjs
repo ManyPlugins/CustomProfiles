@@ -93,6 +93,12 @@ const banner = String.raw`
 function banner(props){let state=props.state??(props.ready?"LOADED":"SHOULD_LOAD");let p=props.displayProfile,a=props.banner,b=props.animate,c=props.size;let result=p.getPreviewBanner(a,b,c);return result?{state:"COMPLETE",result}:null}
 module.exports=banner;
 `;
+const comparison = String.raw`
+const W={$:{PREMIUM_TENURE:1,GUILD_BOOSTER:12}},location="BadgeSocialComparison";
+function comparisonLabel(e){if(e.badge_id===W.$.PREMIUM_TENURE||e.badge_id===W.$.GUILD_BOOSTER)return function(e){return "tenure"}(e);return e.info_label}
+function viewerBadge(badge,viewer){return subscribe(()=>null!=viewer&&null!=badge?store.getBadgeById(badge.badge_id,viewer):void 0,[badge,viewer])}
+module.exports={comparisonLabel,viewerBadge};
+`;
 
 test("badge action find cannot be consumed by hooks that only read pending arrays", () => {
     const patch = forHelper("saveBadgeOrder");
@@ -102,7 +108,7 @@ test("badge action find cannot be consumed by hooks that only read pending array
 });
 
 test("every source patch matches once and generates valid JavaScript", () => {
-    const fixtures = [directory, resolver, actions, pending, requests, profile, banner];
+    const fixtures = [directory, resolver, actions, pending, requests, profile, banner, comparison];
     assert.equal(patches.length, fixtures.length);
     for (const patch of patches) {
         const candidates = fixtures.filter(source => matchesFind(patch, source));
@@ -227,6 +233,56 @@ test("native-backed detail fetches use real family ids without acknowledging spo
 });
 
 function plainCalls(value) { return JSON.parse(JSON.stringify(value)); }
+
+test("comparison viewer lookup uses the resolved id and preserves the selected badge identity", () => {
+    const patch = forHelper("getComparisonBadgeId");
+    for (const [badge, expectedId] of [
+        [{ badge_id: "customprofiles_self_variety", native_badge_id: 21, custom_profiles_user_id: "self" }, "customprofiles_self_variety"],
+        [{ badge_id: "customprofiles_other_variety", native_badge_id: 21, custom_profiles_user_id: "other" }, 21],
+        [{ badge_id: 21 }, 21],
+        [{ badge_id: "customprofiles_other_own", custom_profiles_user_id: "other" }, "customprofiles_other_own"]
+    ]) {
+        const calls = [], originalId = badge.badge_id, expected = { owned: true, marker: "viewer badge" };
+        const api = run(apply(patch, comparison), {
+            subscribe: callback => callback(),
+            store: { getBadgeById(id, userId) { calls.push([id, userId]); return expected; } },
+            CustomProfiles: {
+                getComparisonBadgeId(value, viewerId) {
+                    assert.equal(value, badge);
+                    assert.equal(viewerId, "self");
+                    return expectedId;
+                },
+                getComparisonLabel: () => undefined
+            }
+        });
+        assert.equal(api.viewerBadge(badge, "self"), expected);
+        assert.deepEqual(calls, [[expectedId, "self"]]);
+        assert.equal(badge.badge_id, originalId);
+        assert.equal(api.viewerBadge(null, "self"), undefined);
+        assert.equal(api.viewerBadge(badge, null), undefined);
+        assert.equal(calls.length, 1);
+    }
+});
+
+test("comparison cards use short custom stat labels and retain native fallthrough", () => {
+    const patch = forHelper("getComparisonLabel");
+    for (const [badge, label, expected] of [
+        [{ badge_id: "customprofiles_other_games", info_label: "250 games played" }, "250 games", "250 games"],
+        [{ badge_id: "customprofiles_other_hours", info_label: "233 hours of games played" }, "233 hours", "233 hours"],
+        [{ badge_id: "customprofiles_other_age", info_label: "10 years, 7 months" }, "10 years, 7 months", "10 years, 7 months"],
+        [{ badge_id: "customprofiles_other_custom", info_label: "Custom description" }, undefined, "Custom description"],
+        [{ badge_id: 21, info_label: "Real game stat" }, undefined, "Real game stat"],
+        [{ badge_id: 1, info_label: "Subscriber since 2020" }, undefined, "tenure"]
+    ]) {
+        const api = run(apply(patch, comparison), {
+            CustomProfiles: {
+                getComparisonLabel(value) { assert.equal(value, badge); return label; },
+                getComparisonBadgeId: value => value.badge_id
+            }
+        });
+        assert.equal(api.comparisonLabel(badge), expected);
+    }
+});
 
 test("existing profile and banner patch points still wrap original results", () => {
     const raw = { userId: "self" };
