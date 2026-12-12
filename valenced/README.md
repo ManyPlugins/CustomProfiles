@@ -16,6 +16,11 @@ client-side only — nothing is ever sent to Discord's API.
     **Game Variety** (Sampler → Universalist) — all ten tiers each, with Discord's own icons.
   - Orbs and Last Meadow custom-icon badges.
   - Only the highest Nitro tenure and boost tier are shown at once, like Discord does.
+- Selected native and evolving badges also appear in the badge directory and
+  **Customize your badges**. Hiding and ordering are stored locally; hidden badges
+  remain in the directory so you can show them again.
+- New SVG badge assets use Discord's bundled `SvgUri` renderer. The settings
+  diagnostics show whether that renderer is available on the installed Discord build.
 - **Profile** — display name, username, bio, pronouns, avatar URL, banner URL,
   account creation date, accent color and theme color data.
 - A spoofed Nitro badge also flips Nitro perks on the client (theme colors, emoji, etc.).
@@ -113,8 +118,10 @@ Valenced plugins patch Discord's internal modules. This plugin:
 
 - merges badges into the client's `useBadges` hook result for the current user
   (native badges keep their real badge ids and icon hashes, so Discord renders them itself),
-- hands custom-icon badges to the `ProfileBadge` component through a JSX-runtime hook
-  (`iconSrc`), the same technique Valenced's own badge UI and community plugins use,
+- resolves custom badge image URLs through the badge helpers and profile rows,
+  and routes SVG badge images through Discord's SVG renderer,
+- adds local catalog entries for native and custom badges and keeps visibility and
+  ordering in plugin storage,
 - overrides profile data through `UserStore`, `UserProfileStore`, the avatar URL module
   and snowflake utilities.
 
@@ -126,5 +133,6 @@ through.
 
 ```bash
 npm run typecheck      # tsc, needs @valenced/types from npm install
+npm test               # badge transforms/catalog regression checks; Node 22.18+
 npm run serve          # local plugin repository for testing on device
 ```

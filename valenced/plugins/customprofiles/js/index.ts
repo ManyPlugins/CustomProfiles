@@ -7,6 +7,7 @@
  */
 
 import { bindLogger, log, setUserId } from "./diagnostics";
+import { setupBadgeImages } from "./badgeImages";
 import { setupBadgePatches } from "./patches/badges";
 import { setupProfilePatches } from "./patches/profile";
 import { DEFAULT_SETTINGS, type Settings } from "./profile";
@@ -31,6 +32,7 @@ export default plugin<{ jsonStorage: Settings }>({
 			// Store not ready; the badge patches resolve the id lazily.
 		}
 
+		setupBadgeImages(api);
 		setupBadgePatches(api);
 		setupProfilePatches(api);
 

@@ -66,8 +66,11 @@ interface UserProfileStoreLike {
 export function setupProfilePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	const { cleanup, jsonStorage } = api;
 
-	const getProfile = (): ProfileData =>
-		normalizeProfileData(jsonStorage.cache?.profile);
+	const getProfile = (): ProfileData => {
+		const profile = normalizeProfileData(jsonStorage.cache?.profile);
+		if (jsonStorage.cache?.enabled === false) profile.enabled = false;
+		return profile;
+	};
 
 	let currentUserId: string | undefined;
 	cleanup(
@@ -78,14 +81,18 @@ export function setupProfilePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		}),
 	);
 
+	let resolvingCurrentUser = false;
 	const getCurrentUserId = (): string | undefined => {
-		if (currentUserId) return currentUserId;
+		if (resolvingCurrentUser) return currentUserId;
+		resolvingCurrentUser = true;
 		try {
 			currentUserId = (
 				Stores.UserStore as unknown as UserStoreLike | undefined
 			)?.getCurrentUser?.()?.id;
 		} catch {
 			// Store not ready yet.
+		} finally {
+			resolvingCurrentUser = false;
 		}
 		return currentUserId;
 	};

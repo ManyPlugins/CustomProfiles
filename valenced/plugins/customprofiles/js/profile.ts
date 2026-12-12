@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Profile data model, defaults and badge transforms.
  *
  * Mirrors the desktop plugin's model: entries are client-side only and never
@@ -25,6 +25,9 @@ export interface BadgeEntry {
 export interface ProfileData {
 	enabled: boolean;
 	badges: BadgeEntry[];
+	/** Local order/visibility from Discord's badge customization screen. */
+	badgeDisplayOrder: string[];
+	hiddenBadgeIds: string[];
 	accountDate: number | null;
 	themeColors: [number, number] | null;
 	bio: string | null;
@@ -46,6 +49,8 @@ export interface SavedPreset {
 export const DEFAULT_PROFILE: ProfileData = {
 	enabled: true,
 	badges: [],
+	badgeDisplayOrder: [],
+	hiddenBadgeIds: [],
 	accountDate: null,
 	themeColors: null,
 	bio: null,
@@ -90,14 +95,49 @@ export const BOOST_TIER_ORDER = [
 export const CUSTOM_BADGE_PREFIX = "customprofiles-";
 
 export function isNativeBadge(entry: BadgeEntry): boolean {
-	return Boolean(entry.discordBadgeId && entry.discordIcon);
+	return typeof entry.discordBadgeId === "string" && entry.discordBadgeId.length > 0
+		&& typeof entry.discordIcon === "string" && entry.discordIcon.length > 0;
+}
+
+/** Current badge catalogs use numeric family ids; profile payloads use legacy ids. */
+export function nativeBadgeFamily(id: unknown): string | undefined {
+	if (typeof id !== "string" && typeof id !== "number") return undefined;
+	const value = String(id);
+	if (value === "premium" || value.startsWith("premium_tenure_")) return "1";
+	if (value.startsWith("guild_booster_")) return "12";
+	if (value.startsWith("gifting_")) return "17";
+	const families: Record<string, number> = {
+		partner: 2, certified_moderator: 3, hypesquad: 4,
+		hypesquad_house_1: 5, hypesquad_house_2: 6, hypesquad_house_3: 7,
+		bug_hunter_level_1: 8, bug_hunter_level_2: 9, verified_developer: 10,
+		early_supporter: 11, legacy_username: 13, quest_completed: 14,
+		april_fools_2026: 15, orb_profile_badge: 16, account_age: 18,
+		streaming: 19, game_time: 20, game_variety: 21, staff: 22,
+		staff_hidden: 22, staff_personal: 22, orb_void: 23,
+	};
+	return String(families[value] ?? value);
+}
+
+function badgeFamily(entry: BadgeEntry): string | undefined {
+	if (isNativeBadge(entry)) return nativeBadgeFamily(entry.discordBadgeId);
+	if (entry.name.startsWith("Account Age:")) return "18";
+	if (entry.name.startsWith("Streaming:")) return "19";
+	if (entry.name.startsWith("Game Time:")) return "20";
+	if (entry.name.startsWith("Game Variety:")) return "21";
+	if (entry.name === "Nitro (New Look)") return "1";
+	if (entry.badgeType === "orbs") return "16";
+	return undefined;
 }
 
 export function customBadgeId(entryId: string): string {
 	return `${CUSTOM_BADGE_PREFIX}${entryId}`;
 }
 
-export function isCustomBadgeId(id: unknown): id is string {
+export function badgeId(entry: BadgeEntry): string {
+	return isNativeBadge(entry) ? entry.discordBadgeId! : customBadgeId(entry.id);
+}
+
+export function isCustomBadgeId(id: unknown): id is `${typeof CUSTOM_BADGE_PREFIX}${string}` {
 	return typeof id === "string" && id.startsWith(CUSTOM_BADGE_PREFIX);
 }
 
@@ -115,7 +155,7 @@ function pickHighestTier(
 /** Native badges Discord can render itself, one per tenure/boost family. */
 export function getDisplayNativeBadges(entries: BadgeEntry[]): BadgeEntry[] {
 	const nativeEntries = entries.filter(isNativeBadge);
-	const standard = nativeEntries.filter(e => e.badgeType === "standard");
+	const standard = nativeEntries.filter(e => e.badgeType !== "nitro" && e.badgeType !== "boost");
 	const nitro = pickHighestTier(
 		nativeEntries.filter(e => e.badgeType === "nitro"),
 		NITRO_TIER_ORDER,
@@ -125,11 +165,17 @@ export function getDisplayNativeBadges(entries: BadgeEntry[]): BadgeEntry[] {
 		BOOST_TIER_ORDER,
 	);
 
-	return [...standard, ...(nitro ? [nitro] : []), ...(boost ? [boost] : [])];
+	const selected = new Set([...standard, ...(nitro ? [nitro] : []), ...(boost ? [boost] : [])]);
+	const ids = new Set<string>();
+	return nativeEntries.filter(entry => {
+		if (!selected.has(entry) || ids.has(entry.discordBadgeId!)) return false;
+		ids.add(entry.discordBadgeId!);
+		return true;
+	});
 }
 
 export function formatSinceDate(timestamp: number | null | undefined): string {
-	if (timestamp == null) return "";
+	if (timestamp == null || !Number.isFinite(timestamp)) return "";
 	return new Date(timestamp).toLocaleDateString("en-US", {
 		month: "numeric",
 		day: "numeric",
@@ -139,7 +185,7 @@ export function formatSinceDate(timestamp: number | null | undefined): string {
 
 function getSinceDescription(entry: BadgeEntry): string {
 	const date = formatSinceDate(entry.sinceDate);
-	if (!date) return "";
+	if (!date) return entry.description || entry.name;
 	if (entry.badgeType === "nitro") return `Subscriber since ${date}`;
 	if (entry.badgeType === "boost") return `Server boosting since ${date}`;
 	return entry.description || entry.name;
@@ -175,6 +221,7 @@ export function toNativeBadge(
 
 export interface InjectedBadge {
 	id: string;
+	family?: string;
 	description: string;
 	icon: string;
 	iconSrc?: string;
@@ -198,8 +245,10 @@ export function buildBadges(profile: ProfileData): {
 		const badge = toNativeBadge(entry, profile.legacyUsername);
 		native.push({
 			id: badge.id,
+			family: badgeFamily(entry),
 			description: badge.description,
 			icon: badge.icon,
+			iconSrc: entry.image,
 			link: badge.link,
 			position: entry.position,
 		});
@@ -212,6 +261,7 @@ export function buildBadges(profile: ProfileData): {
 		const sentinel = customBadgeId(entry.id);
 		custom.push({
 			id: sentinel,
+			family: badgeFamily(entry),
 			description: entry.description || entry.name,
 			icon: sentinel,
 			iconSrc: entry.image,
@@ -223,6 +273,167 @@ export function buildBadges(profile: ProfileData): {
 	return { native, custom };
 }
 
+/** Keep native/custom entries interleaved in the order picked in settings. */
+export function getInjectedBadges(profile: ProfileData, includeHidden = false): InjectedBadge[] {
+	const { native, custom } = buildBadges(profile);
+	const byId = new Map([...native, ...custom].map(badge => [badge.id, badge]));
+	const entries: InjectedBadge[] = [];
+	const seen = new Set<string>();
+	for (const entry of profile.badges) {
+		const id = badgeId(entry);
+		const badge = byId.get(id);
+		if (!badge || seen.has(id)) continue;
+		seen.add(id);
+		entries.push(badge);
+	}
+	return orderBadges(entries, profile, includeHidden);
+}
+
+/** Native directory metadata varies across Discord versions. */
+export interface BadgeCatalogTier extends Record<string, unknown> {
+	key?: string | number;
+	name?: string;
+	description?: string;
+	simple_icon_url?: string;
+	simple_icon_raster_url?: string;
+	complex_icon_static_url?: string;
+	complex_icon_animated_url?: string;
+}
+
+export interface BadgeCatalogEntry extends Record<string, unknown> {
+	id?: string | number;
+	badge_id?: string | number;
+	family?: string;
+	name?: string;
+	description?: string;
+	info_label?: string;
+	simple_icon_url?: string;
+	simple_icon_raster_url?: string;
+	complex_icon_static_url?: string;
+	complex_icon_animated_url?: string;
+	current_tier?: string | number | null;
+	next_tier?: string | number | null;
+	tiers?: BadgeCatalogTier[];
+	owned?: boolean;
+	hidden?: boolean;
+	is_earnable?: boolean;
+	requirements?: unknown[];
+}
+
+function catalogEntry(value: unknown): value is BadgeCatalogEntry {
+	return value != null && typeof value === "object";
+}
+
+function badgeTitle(entry: BadgeEntry): { name: string; tierName?: string } {
+	const colon = entry.name.indexOf(":");
+	if (colon > 0 && ["18", "19", "20", "21"].includes(badgeFamily(entry) ?? "")) {
+		return { name: entry.name.slice(0, colon), tierName: entry.name.slice(colon + 1).trim() };
+	}
+	if (entry.badgeType === "nitro") {
+		const tierName = /^Nitro (\w+) \(/.exec(entry.name)?.[1];
+		return { name: "Nitro", tierName };
+	}
+	return { name: entry.name };
+}
+
+function sameBadgeImage(left: unknown, right: unknown): boolean {
+	if (typeof left !== "string" || typeof right !== "string" || !left || !right) return false;
+	const filename = (value: string) => value.split(/[?#]/)[0].split("/").pop();
+	return filename(left) === filename(right);
+}
+
+function activityLabel(entry: BadgeEntry): string {
+	const family = badgeFamily(entry);
+	const amount = entry.description.match(/[0-9][0-9,]*(?:\.[0-9]+)?\+?/)?.[0];
+	if (!amount) return entry.description || entry.name;
+	if (family === "21") return amount + " games played";
+	if (family === "20") return amount + " hours played";
+	if (family === "19") return amount + " hours streamed";
+	return entry.description || entry.name;
+}
+
+function matchesTier(tier: BadgeCatalogTier, entry: BadgeEntry, tierName?: string): boolean {
+	if ([tier.simple_icon_url, tier.simple_icon_raster_url].some(image => sameBadgeImage(image, entry.image))) return true;
+	if (!tierName) return false;
+	const normalized = tierName.toLowerCase().replace(/[^a-z0-9]/g, "");
+	return [tier.name, tier.key].some(value => typeof value === "string"
+		&& value.toLowerCase().replace(/[^a-z0-9]/g, "") === normalized);
+}
+
+/** Catalog cards inherit Discord's real descriptions and artwork when available. */
+export function buildBadgeCatalog(profile: ProfileData, nativeCatalog: unknown[] = []): BadgeCatalogEntry[] {
+	const hidden = new Set(profile.hiddenBadgeIds);
+	return getInjectedBadges(profile, true).map(badge => {
+		const entry = profile.badges.find(entry => badgeId(entry) === badge.id)!;
+		const title = badgeTitle(entry);
+		const original = nativeCatalog.filter(catalogEntry).find(value =>
+			!isCustomBadgeId(value.badge_id)
+			&& (value.badge_id === badge.id
+				|| (badge.family != null && nativeBadgeFamily(value.badge_id) === badge.family)));
+		const nativeTiers: BadgeCatalogTier[] = Array.isArray(original?.tiers) ? original.tiers.filter(catalogEntry) as BadgeCatalogTier[] : [];
+		const selectedTier = nativeTiers.find(tier => matchesTier(tier, entry, title.tierName));
+		const needsTier = Boolean(title.tierName);
+		const fallbackTier: BadgeCatalogTier | undefined = needsTier && !selectedTier ? {
+			key: badge.id,
+			name: title.tierName,
+			description: entry.description || badge.description,
+			milestone_text: entry.description || badge.description,
+			simple_icon_url: badge.iconSrc,
+			simple_icon_raster_url: badge.iconSrc,
+			complex_icon_static_url: badge.iconSrc,
+			requirements: [],
+		} : undefined;
+		const tier = selectedTier ?? fallbackTier;
+		const tiers = fallbackTier ? [...nativeTiers, fallbackTier] : nativeTiers;
+		const selectedIndex = selectedTier ? nativeTiers.indexOf(selectedTier) : -1;
+		const originalImageMatches = [original?.simple_icon_url, original?.simple_icon_raster_url]
+			.some(image => sameBadgeImage(image, entry.image));
+		const selectedIsCurrent = selectedTier?.key != null && selectedTier.key === original?.current_tier;
+		const inheritState = selectedIsCurrent || originalImageMatches || (!needsTier && !nativeTiers.length);
+		const useOriginalArt = inheritState;
+		const metadata = { ...original };
+		if (!inheritState) {
+			delete metadata.stats;
+			delete metadata.progress;
+		}
+		return {
+			...metadata,
+			id: badge.id,
+			badge_id: badge.id,
+			family: badge.family,
+			icon: badge.icon,
+			name: original?.name || title.name,
+			info_label: inheritState ? original?.info_label ?? "" : activityLabel(entry),
+			description: tier?.description || (inheritState ? original?.description : undefined) || entry.description || badge.description,
+			owned: true,
+			hidden: hidden.has(badge.id),
+			is_earnable: original?.is_earnable ?? false,
+			has_updates: false,
+			simple_icon_url: tier?.simple_icon_url ?? badge.iconSrc,
+			simple_icon_raster_url: tier?.simple_icon_raster_url ?? badge.iconSrc,
+			complex_icon_static_url: tier?.complex_icon_static_url
+				?? (useOriginalArt ? original?.complex_icon_static_url : undefined) ?? badge.iconSrc,
+			complex_icon_animated_url: tier?.complex_icon_animated_url
+				?? (useOriginalArt ? original?.complex_icon_animated_url : undefined),
+			tiers,
+			current_tier: tier?.key ?? null,
+			next_tier: selectedIndex >= 0 ? nativeTiers[selectedIndex + 1]?.key ?? null : null,
+			requirements: original?.requirements ?? [],
+		};
+	});
+}
+
+export function orderBadges<T extends { id?: unknown }>(
+	badges: T[], profile: ProfileData, includeHidden = false,
+): T[] {
+	const hidden = new Set(profile.hiddenBadgeIds);
+	const order = new Map(profile.badgeDisplayOrder.map((id, i) => [id, i]));
+	return badges
+		.filter(badge => includeHidden || !hidden.has(String(badge.id)))
+		.sort((a, b) => (order.get(String(a.id)) ?? Number.MAX_SAFE_INTEGER)
+			- (order.get(String(b.id)) ?? Number.MAX_SAFE_INTEGER));
+}
+
 /**
  * Merges our badges into a list returned by Discord. Native badges keep their
  * real ids; duplicates are dropped, and every Nitro/boost native badge of
@@ -232,15 +443,17 @@ export function mergeBadges<T extends Record<string, unknown>>(
 	original: T[],
 	injected: InjectedBadge[],
 	nativeIds: Set<string>,
+	profile?: ProfileData,
 ): T[] {
+	const families = new Set(injected.map(badge => badge.family).filter(family => family != null));
 	const filtered = original.filter(
-		badge =>
-			typeof badge?.id !== "string"
-			|| (!nativeIds.has(badge.id) && !isCustomBadgeId(badge.id)),
+		badge => !nativeIds.has(String(badge?.id)) && !isCustomBadgeId(badge?.id)
+			&& !families.has(nativeBadgeFamily(badge?.id) ?? ""),
 	);
 	const start = injected.filter(b => b.position === "START");
 	const end = injected.filter(b => b.position === "END");
-	return [...start, ...filtered, ...end] as T[];
+	const result = [...start, ...filtered, ...end] as T[];
+	return profile ? orderBadges(result, profile) : result;
 }
 
 export function isEnabled(profile: ProfileData | undefined): boolean {
@@ -338,13 +551,20 @@ export function hasSpoofedNitro(profile: ProfileData): boolean {
 
 /** Normalizes persisted JSON, tolerating older/partial payloads. */
 export function normalizeProfileData(data: unknown): ProfileData {
-	if (!data || typeof data !== "object") return { ...DEFAULT_PROFILE };
+	if (!data || typeof data !== "object") return { ...DEFAULT_PROFILE, badges: [], badgeDisplayOrder: [], hiddenBadgeIds: [] };
 	const profile = data as Partial<ProfileData>;
 	return {
 		enabled: profile.enabled ?? true,
 		badges: Array.isArray(profile.badges)
-			? profile.badges.map(badge => ({ ...badge }))
+			? profile.badges.filter((badge): badge is BadgeEntry =>
+				Boolean(badge && typeof badge === "object" && typeof badge.id === "string"
+					&& typeof badge.name === "string" && typeof badge.image === "string"))
+				.map(badge => ({ ...badge, position: badge.position === "START" ? "START" : "END" }))
 			: [],
+		badgeDisplayOrder: Array.isArray(profile.badgeDisplayOrder)
+			? [...new Set(profile.badgeDisplayOrder.filter(id => typeof id === "string"))] : [],
+		hiddenBadgeIds: Array.isArray(profile.hiddenBadgeIds)
+			? [...new Set(profile.hiddenBadgeIds.filter(id => typeof id === "string"))] : [],
 		accountDate: profile.accountDate ?? null,
 		themeColors: profile.themeColors ?? null,
 		bio: profile.bio ?? null,

@@ -1,0 +1,13 @@
+{
+  "name": "customprofiles-checks",
+  "private": true,
+  "scripts": {
+    "test": "node --test tests/desktop-badges.test.cjs tests/patches.test.cjs"
+  },
+  "devDependencies": {
+    "typescript": "6.0.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

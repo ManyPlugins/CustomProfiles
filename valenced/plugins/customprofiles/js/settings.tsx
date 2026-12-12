@@ -58,7 +58,7 @@ function presetToEntry(preset: (typeof PRESETS)[number]["badges"][number]): Badg
 export default function SettingsComponent({ api }: Props) {
 	const { jsonStorage: storage } = api;
 	const settings = storage.use();
-	const profile: ProfileData = settings?.profile ?? DEFAULT_PROFILE;
+	const profile: ProfileData = normalizeProfileData(settings?.profile);
 	const presets: SavedPreset[] = settings?.presets ?? [];
 	const enabled = settings?.enabled ?? DEFAULT_SETTINGS.enabled;
 	const showAll = settings?.showAll ?? DEFAULT_SETTINGS.showAll;
@@ -278,6 +278,12 @@ export default function SettingsComponent({ api }: Props) {
 						))
 					)}
 				</TableRowGroup>
+				{profile.hiddenBadgeIds.length > 0 && (
+					<TableRowGroup title="Badge visibility">
+						<TableRow label="Show hidden badges" subLabel="Restore badges hidden in Customize your badges."
+							onPress={() => saveProfile({ hiddenBadgeIds: [] })} />
+					</TableRowGroup>
+				)}
 
 				<TableRowGroup title="Presets">
 					<TextInput
@@ -357,6 +363,10 @@ export default function SettingsComponent({ api }: Props) {
 					<TableRow
 						label={`BadgeDirectoryStore: ${stateLabel(diagnostics.modules.BadgeDirectoryStore)}`}
 						subLabel={`catalog hits: ${diagnostics.catalogHits}`}
+					/>
+					<TableRow
+						label={`SVG badge images: ${stateLabel(diagnostics.modules.svgBadgeImages)}`}
+						subLabel="Uses Discord's SVG renderer for evolving badges."
 					/>
 					<TableRow
 						label={`Badge helpers: ${stateLabel(diagnostics.modules.badgeResolvers)}`}

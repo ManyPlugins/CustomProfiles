@@ -9,7 +9,7 @@ die() { echo "error: $*" >&2; exit 1; }
 step() { echo "==> $*"; }
 
 need_cmd() {
-    command -v "$1" >/dev/null 2>&1 || die "missing $1 — install it first"
+    command -v "$1" >/dev/null 2>&1 || die "missing $1 - install it first"
 }
 
 ensure_pnpm() {
@@ -60,8 +60,6 @@ fi
 
 DEST="$EQ/src/userplugins/$PLUGIN"
 step "installing plugin -> $DEST"
-mkdir -p "$(dirname "$DEST")"
-rm -rf "$DEST"
 mkdir -p "$DEST"
 cp "$ROOT/index.tsx" "$DEST/index.tsx"
 

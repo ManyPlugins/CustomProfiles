@@ -1,14 +1,16 @@
 import { BaseText } from "@components/BaseText";
-import { addProfileBadge, BadgePosition, ProfileBadge, removeProfileBadge } from "@api/Badges";
+import { Button } from "@components/Button";
+import { Heading } from "@components/Heading";
+import { Text } from "@components/Text";
 import { DataStore } from "@api/index";
 import { definePluginSettings } from "@api/Settings";
 import { copyWithToast } from "@utils/discord";
-import { openModal, ModalRoot, ModalHeader, ModalContent, ModalFooter, ModalCloseButton } from "@utils/modal";
 import { isPluginEnabled } from "@api/PluginManager";
 import definePlugin, { OptionType } from "@utils/types";
 import { User, UserProfile } from "@vencord/discord-types";
 import type { AvatarDecorationData, ClanData, DisplayNameStyles, DisplayProfile, Nameplate, ProfileEffect } from "@vencord/discord-types";
-import { Button, ColorPicker, DisplayProfileUtils, Forms, GuildMemberStore, IconUtils, OverridePremiumTypeStore, React, SnowflakeUtils, UserStore, UsernameUtils } from "@webpack/common";
+import { fluxStores } from "@webpack";
+import { ColorPicker, DisplayProfileUtils, GuildMemberStore, IconUtils, OverridePremiumTypeStore, React, SnowflakeUtils, UserStore, UsernameUtils } from "@webpack/common";
 
 const STORE_KEY_PREFIX = "CustomProfiles_data";
 const LEGACY_STORE_KEY_PREFIX = "CustomBadges_data";
@@ -45,6 +47,9 @@ interface BadgeEntry {
     sinceDate?: number | null;
     level?: number | null;
     appName?: string | null;
+    largeImage?: string;
+    animatedImage?: string;
+    tooltipText?: string;
 }
 
 interface NameplateData {
@@ -87,6 +92,9 @@ interface ProfileEffectData {
 interface ProfileData {
     enabled: boolean;
     badges: BadgeEntry[];
+    badgeDisplayOrder: string[];
+    hiddenBadgeIds: string[];
+    visibleBadgeIds: string[];
     accountDate: number | null;
     themeColors: [number, number] | null;
     bio: string | null;
@@ -111,6 +119,9 @@ const DEFAULT_THEME: [number, number] = [0x5865f2, 0xeb459e];
 const DEFAULT_PROFILE: ProfileData = {
     enabled: true,
     badges: [],
+    badgeDisplayOrder: [],
+    hiddenBadgeIds: [],
+    visibleBadgeIds: [],
     accountDate: null,
     themeColors: null,
     bio: null,
@@ -179,7 +190,7 @@ const PRESETS: { category: string; badges: PresetBadge[]; }[] = [
             { name: "Gifting Patron", description: "Gifting Patron", image: "https://cdn.discordapp.com/badge-icons/ac305d1b9481f312ce4419e7f8296558.png", discordBadgeId: "gifting_patron", discordIcon: "ac305d1b9481f312ce4419e7f8296558", badgeType: "standard" },
             { name: "Gifting Champion", description: "Gifting Champion", image: "https://cdn.discordapp.com/badge-icons/8b7792c4f65953d3ff564f23429cb79e.png", discordBadgeId: "gifting_champion", discordIcon: "8b7792c4f65953d3ff564f23429cb79e", badgeType: "standard" },
             { name: "Gifting Luminary", description: "Gifting Luminary", image: "https://cdn.discordapp.com/badge-icons/3119f5504b2cd09576a323908c7c3517.png", discordBadgeId: "gifting_luminary", discordIcon: "3119f5504b2cd09576a323908c7c3517", badgeType: "standard" },
-            { name: "Gifting Icon", description: "Gifting Icon", image: "https://cdn.discordapp.com/badge-icons/64f2413c9b9803661322aaad25826b62.png", discordBadgeId: "gifting_legend", discordIcon: "64f2413c9b9803661322aaad25826b62", badgeType: "standard" },
+            { name: "Gifting Icon", description: "Gifting Icon", image: "https://cdn.discordapp.com/badge-icons/64f2413c9b9803661322aaad25826b62.png", discordBadgeId: "gifting_icon", discordIcon: "64f2413c9b9803661322aaad25826b62", badgeType: "standard" },
             { name: "Gifting Hero", description: "Gifting Hero", image: "https://cdn.discordapp.com/badge-icons/77d65b1f210014a11eb1582ee06ab684.png", discordBadgeId: "gifting_hero", discordIcon: "77d65b1f210014a11eb1582ee06ab684", badgeType: "standard" },
             { name: "Gifting Legend", description: "Gifting Legend", image: "https://cdn.discordapp.com/badge-icons/7fe346cfc5da1340087d8759a9e7a395.png", discordBadgeId: "gifting_legend", discordIcon: "7fe346cfc5da1340087d8759a9e7a395", badgeType: "standard" },
             { name: "Early Verified Bot Developer", description: "Early Verified Bot Developer", image: "https://cdn.discordapp.com/badge-icons/6df5892e0f35b051f8b61eace34f4967.png", discordBadgeId: "verified_developer", discordIcon: "6df5892e0f35b051f8b61eace34f4967", badgeType: "standard" },
@@ -233,8 +244,8 @@ const PRESETS: { category: string; badges: PresetBadge[]; }[] = [
         badges: [
             { name: "Account Age: Seed", description: "Having a Discord account for 1 year", image: "https://cdn.discordapp.com/assets/content/dda73966211a0c16533f8fcd9f1f27c27a628ef562927270e79df9b9c5e6cb12.svg", badgeType: "standard" },
             { name: "Account Age: Sprout", description: "Having a Discord account for 2 years", image: "https://cdn.discordapp.com/assets/content/74e1884f930b0d69986f92aeea77d3ff3d3d00c540f386b63e6ebb382d5e927d.svg", badgeType: "standard" },
-            { name: "Account Age: Bud", description: "Having a Discord account for 4 years", image: "https://cdn.discordapp.com/assets/content/217dab12dcb72d4c95f2863e9dddd5c42003345a001684ea55a736172f32eea1.svg", badgeType: "standard" },
-            { name: "Account Age: Sapling", description: "Having a Discord account for 3 years", image: "https://cdn.discordapp.com/assets/content/26b89419a4f562ab31a1a72eac04833aa1026af937f1d53c088ec258df3db84b.svg", badgeType: "standard" },
+            { name: "Account Age: Bud", description: "Having a Discord account for 3 years", image: "https://cdn.discordapp.com/assets/content/217dab12dcb72d4c95f2863e9dddd5c42003345a001684ea55a736172f32eea1.svg", badgeType: "standard" },
+            { name: "Account Age: Sapling", description: "Having a Discord account for 4 years", image: "https://cdn.discordapp.com/assets/content/26b89419a4f562ab31a1a72eac04833aa1026af937f1d53c088ec258df3db84b.svg", badgeType: "standard" },
             { name: "Account Age: Blossom", description: "Having a Discord account for 5 years", image: "https://cdn.discordapp.com/assets/content/1db184b6d10a61a37dc30efdc74d587560fac5291c8bb329977e93bb5a312602.svg", badgeType: "standard" },
             { name: "Account Age: Redwood", description: "Having a Discord account for 6 years", image: "https://cdn.discordapp.com/assets/content/6b0f2ed5be272942eeabea3a0289027d164c7b1ce6a76166d1c928a57db762c5.svg", badgeType: "standard" },
             { name: "Account Age: Sequoia", description: "Having a Discord account for 7 years", image: "https://cdn.discordapp.com/assets/content/c095e3e73591843a22dc979d1fcfe3d6cf6841d1f51387d208d19f8bed01deb7.svg", badgeType: "standard" },
@@ -314,7 +325,6 @@ const BOOST_TIER_ORDER = [
     "guild_booster_lvl1",
 ] as const;
 
-const activeBadges: ProfileBadge[] = [];
 let cachedProfile: ProfileData = { ...DEFAULT_PROFILE };
 const remoteProfiles = new Map<string, ProfileData>();
 const mergedProfileCache = new Map<string, { input: UserProfile; merged: UserProfile; }>();
@@ -332,7 +342,7 @@ let originalIconUtilsGetGuildMemberAvatarURLSimple: ((config: {
     canAnimate?: boolean;
     size?: number;
 }) => string) | null = null;
-let originalIconUtilsGetGuildMemberAvatarURL: ((member: { userId: string; }, canAnimate?: string) => string | null) | null = null;
+let originalIconUtilsGetGuildMemberAvatarURL: typeof IconUtils.getGuildMemberAvatarURL | null = null;
 let originalIconUtilsGetUserAvatarSource: ((user: User, canAnimate?: boolean, size?: number, format?: string) => { uri: string; }) | null = null;
 let originalIconUtilsGetGuildMemberAvatarSource: ((config: {
     guildId: string;
@@ -346,7 +356,7 @@ let originalUserGetAvatarURL: ((guildId?: string | null, size?: number, canAnima
 let originalUserGetAvatarSource: ((guildId?: string | null) => { uri: string; }) | null = null;
 let patchedUserClass: {
     prototype: {
-        getAvatarURL: (...args: unknown[]) => string;
+        getAvatarURL: (guildId?: string | null, size?: number, canAnimate?: boolean, format?: string) => string;
         getAvatarSource?: (guildId?: string | null) => { uri: string; };
     };
 } | null = null;
@@ -368,7 +378,7 @@ let cachedPremiumGuildSinceMs = -1;
 let userStorePatched = false;
 let originalGetCurrentUser: (() => User) | null = null;
 let originalGetUser: ((id: string) => User) | null = null;
-let originalGetMember: ((guildId: string, userId: string) => Record<string, unknown> | null | undefined) | null = null;
+let originalGetMember: typeof GuildMemberStore.getMember | null = null;
 
 const inputStyle: React.CSSProperties = {
     background: "var(--background-tertiary)",
@@ -646,7 +656,7 @@ function mergeUser(user: User | null | undefined): User | null | undefined {
     return createOverlay(user, changes);
 }
 
-function mergeMember(member: Record<string, unknown> | null | undefined): Record<string, unknown> | null | undefined {
+function mergeMember(member: ReturnType<typeof GuildMemberStore.getMember>): ReturnType<typeof GuildMemberStore.getMember> {
     if (!member) return member;
 
     const profile = getEffectiveProfile(String(member.userId));
@@ -775,7 +785,7 @@ function applyIconUtilsAvatarPatches() {
 
     if (IconUtils.getGuildMemberAvatarURL) {
         originalIconUtilsGetGuildMemberAvatarURL = IconUtils.getGuildMemberAvatarURL.bind(IconUtils);
-        IconUtils.getGuildMemberAvatarURL = (member: { userId: string; }, canAnimate?: string) => {
+        IconUtils.getGuildMemberAvatarURL = (member: Parameters<typeof IconUtils.getGuildMemberAvatarURL>[0], canAnimate?: string) => {
             const animated = canAnimate === "a" || canAnimate === "true" || canAnimate === "gif";
             const custom = getCustomAvatarUrl(member.userId, animated, undefined);
             if (custom) return custom;
@@ -1030,6 +1040,10 @@ function mergeDisplayProfile(profile: DisplayProfile | null, userId: string | un
             applyMediaUrl(data.bannerUrl!, canAnimate ?? true, size);
     }
 
+    if (data.badges.length) {
+        changes.getBadges = () => mergeProfileBadges(userId, profile.getBadges(), data);
+    }
+
     if (Object.keys(changes).length === 0) return profile;
     return createOverlay(profile, changes) as DisplayProfile;
 }
@@ -1100,6 +1114,9 @@ function isNativeBadge(entry: BadgeEntry): boolean {
 }
 
 function findPresetForBadge(entry: BadgeEntry): PresetBadge | undefined {
+    const presets = PRESETS.flatMap(cat => cat.badges);
+    const exact = presets.find(p => p.name === entry.name || p.image === entry.image);
+    if (exact) return exact;
     for (const cat of PRESETS) {
         const byId = entry.discordBadgeId
             ? cat.badges.find(p => p.discordBadgeId === entry.discordBadgeId)
@@ -1111,6 +1128,16 @@ function findPresetForBadge(entry: BadgeEntry): PresetBadge | undefined {
 }
 
 function migrateBadge(entry: BadgeEntry): BadgeEntry {
+    entry = {
+        ...entry,
+        description: typeof entry.description === "string" ? entry.description : "",
+        link: typeof entry.link === "string" ? entry.link : "",
+        position: entry.position === "START" ? "START" : "END",
+        sinceDate: typeof entry.sinceDate === "number" && Number.isFinite(entry.sinceDate) && Math.abs(entry.sinceDate) < 8.64e15 ? entry.sinceDate : null,
+        largeImage: typeof entry.largeImage === "string" ? entry.largeImage : undefined,
+        animatedImage: typeof entry.animatedImage === "string" ? entry.animatedImage : undefined,
+        tooltipText: typeof entry.tooltipText === "string" ? entry.tooltipText : undefined,
+    };
     // Force remove discordBadgeId and discordIcon for lastmeadow and orbs badges
     if ((entry.badgeType as string) === "lastmeadow" || (entry.badgeType as string) === "orbs") {
         return {
@@ -1144,15 +1171,24 @@ function migrateBadge(entry: BadgeEntry): BadgeEntry {
     return migrated;
 }
 
+function isBadgeEntry(value: unknown): value is BadgeEntry {
+    if (!value || typeof value !== "object") return false;
+    const entry = value as Partial<BadgeEntry>;
+    return typeof entry.id === "string" && typeof entry.name === "string" && typeof entry.image === "string";
+}
+
 function normalizeProfileData(data: unknown): ProfileData {
     if (Array.isArray(data)) {
-        return { ...DEFAULT_PROFILE, badges: (data as BadgeEntry[]).map(migrateBadge) };
+        return { ...DEFAULT_PROFILE, badges: data.filter(isBadgeEntry).map(migrateBadge) };
     }
     if (data && typeof data === "object" && "badges" in data) {
         const profile = data as Partial<ProfileData>;
         return {
             enabled: profile.enabled ?? true,
-            badges: (profile.badges ?? []).map(migrateBadge),
+            badges: (Array.isArray(profile.badges) ? profile.badges : []).filter(isBadgeEntry).map(migrateBadge),
+            badgeDisplayOrder: Array.isArray(profile.badgeDisplayOrder) ? profile.badgeDisplayOrder.filter(id => typeof id === "string") : [],
+            hiddenBadgeIds: Array.isArray(profile.hiddenBadgeIds) ? profile.hiddenBadgeIds.filter(id => typeof id === "string") : [],
+            visibleBadgeIds: Array.isArray(profile.visibleBadgeIds) ? profile.visibleBadgeIds.filter(id => typeof id === "string") : [],
             accountDate: profile.accountDate ?? null,
             themeColors: profile.themeColors ?? null,
             bio: profile.bio ?? null,
@@ -1275,15 +1311,257 @@ function pickHighestTier(entries: BadgeEntry[], order: readonly string[]): Badge
     return entries[0];
 }
 
-function getDisplayNativeBadges(entries: BadgeEntry[]): BadgeEntry[] {
-    const nativeEntries = entries.filter(isNativeBadge);
-    const standard = nativeEntries.filter(e =>
-        e.badgeType === "standard"
-    );
-    const nitro = pickHighestTier(nativeEntries.filter(e => e.badgeType === "nitro"), NITRO_TIER_ORDER);
-    const boost = pickHighestTier(nativeEntries.filter(e => e.badgeType === "boost"), BOOST_TIER_ORDER);
+function getDisplayEntries(entries: BadgeEntry[]): BadgeEntry[] {
+    const nitro = pickHighestTier(entries.filter(e => e.badgeType === "nitro"), NITRO_TIER_ORDER);
+    const boost = pickHighestTier(entries.filter(e => e.badgeType === "boost"), BOOST_TIER_ORDER);
+    const seen = new Set<string>();
+    return entries.filter(entry => {
+        if (!entry.image || (entry.badgeType === "nitro" && entry !== nitro) || (entry.badgeType === "boost" && entry !== boost)) return false;
+        const key = entry.discordBadgeId || entry.image;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    });
+}
 
-    return [...standard, ...(nitro ? [nitro] : []), ...(boost ? [boost] : [])];
+const CUSTOM_BADGE_PREFIX = "customprofiles_";
+
+function customBadgeId(userId: string, entry: BadgeEntry): string {
+    return `${CUSTOM_BADGE_PREFIX}${userId}_${entry.id}`;
+}
+
+function isCustomBadgeId(id: unknown): id is string {
+    return typeof id === "string" && id.startsWith(CUSTOM_BADGE_PREFIX);
+}
+
+function nativeBadgeFamily(id: string): string {
+    if (id === "premium" || id.startsWith("premium_tenure")) return "1";
+    if (id.startsWith("guild_booster")) return "12";
+    if (id === "gifting" || id.startsWith("gifting_")) return "17";
+    const families: Record<string, number> = {
+        partner: 2, certified_moderator: 3, hypesquad: 4,
+        hypesquad_house_1: 5, hypesquad_house_2: 6, hypesquad_house_3: 7,
+        bug_hunter_level_1: 8, bug_hunter_level_2: 9, verified_developer: 10,
+        early_supporter: 11, legacy_username: 13, quest_completed: 14,
+        april_fools_2026: 15, orb_profile_badge: 16, account_age: 18,
+        streaming: 19, game_time: 20, game_variety: 21, staff: 22,
+        staff_hidden: 22, staff_personal: 22, orb_void: 23
+    };
+    return String(families[id] ?? id);
+}
+
+function entryBadgeFamily(entry: BadgeEntry): string | undefined {
+    if (entry.discordBadgeId) return nativeBadgeFamily(entry.discordBadgeId);
+    if (entry.name.startsWith("Account Age:")) return "18";
+    if (entry.name.startsWith("Streaming:")) return "19";
+    if (entry.name.startsWith("Game Time:")) return "20";
+    if (entry.name.startsWith("Game Variety:")) return "21";
+    if (entry.name === "Nitro (New Look)") return "1";
+    if (entry.badgeType === "orbs") return "16";
+}
+
+function resolveNativeBadgeId(badgeId: unknown, userId?: string): number | undefined {
+    if (!isCustomBadgeId(badgeId)) return;
+    const id = userId ?? UserStore.getCurrentUser()?.id;
+    const profile = getEffectiveProfile(id);
+    if (!id || !profile) return;
+    const entry = profile.badges.find(entry => customBadgeId(id, entry) === badgeId);
+    const family = entry ? Number(entryBadgeFamily(entry)) : NaN;
+    if (Number.isInteger(family) && family >= 1 && family <= 23) return family;
+}
+
+function orderProfileBadges<T>(badges: T[], profile: ProfileData, getId: (badge: T) => string): T[] {
+    const order = new Map(profile.badgeDisplayOrder.map((id, index) => [id, index]));
+    return [...badges].sort((a, b) => (order.get(getId(a)) ?? Infinity) - (order.get(getId(b)) ?? Infinity));
+}
+
+function mergeProfileBadges(userId: string, existing: UserProfile["badges"], profile = getEffectiveProfile(userId)) {
+    if (!profile) return existing;
+    const entries = getDisplayEntries(profile.badges);
+    const replacedFamilies = new Set(entries.map(entryBadgeFamily).filter(Boolean));
+    const preserved = existing.filter(b => !isCustomBadgeId(b.id) && !replacedFamilies.has(nativeBadgeFamily(b.id)));
+    if (profile.visibleBadgeIds.some(id => !isCustomBadgeId(id))) {
+        const directory = fluxStores.get("BadgeDirectoryStore") as (object & { getBadges(userId: string): LocalDirectoryBadge[]; }) | undefined;
+        const legacyIds: Record<string, string> = {
+            1: "premium", 2: "partner", 3: "certified_moderator", 4: "hypesquad",
+            5: "hypesquad_house_1", 6: "hypesquad_house_2", 7: "hypesquad_house_3",
+            8: "bug_hunter_level_1", 9: "bug_hunter_level_2", 10: "verified_developer",
+            11: "early_supporter", 12: "guild_booster_lvl1", 13: "legacy_username",
+            14: "quest_completed", 15: "april_fools_2026", 16: "orb_profile_badge",
+            17: "gifting", 18: "account_age", 19: "streaming", 20: "game_time",
+            21: "game_variety", 22: "staff", 23: "orb_void"
+        };
+        for (const badge of directory?.getBadges(userId) ?? []) {
+            const id = String(badge.badge_id);
+            if (!badge.owned || !profile.visibleBadgeIds.includes(id) || replacedFamilies.has(id) || preserved.some(b => nativeBadgeFamily(b.id) === id)) continue;
+            const image = badge.simple_icon_raster_url ?? badge.simple_icon_url;
+            if (typeof image !== "string" || !legacyIds[id]) continue;
+            const restored = { id: legacyIds[id], description: badge.description || badge.name, icon: "", iconSrc: image };
+            preserved.push(restored);
+        }
+    }
+    const injected = entries.map(entry => ({
+        ...toNativeBadge(entry, profile.legacyUsername),
+        id: customBadgeId(userId, entry),
+        iconSrc: entry.image,
+        name: entry.name,
+    }));
+    const starts = new Set(entries.filter(entry => entry.position === "START").map(entry => customBadgeId(userId, entry)));
+    return orderProfileBadges([...injected.filter(b => starts.has(b.id)), ...preserved, ...injected.filter(b => !starts.has(b.id))], profile, b => nativeBadgeFamily(b.id))
+        .filter(b => !profile.hiddenBadgeIds.includes(nativeBadgeFamily(b.id)));
+}
+
+interface LocalDirectoryBadge {
+    badge_id: string | number;
+    name: string;
+    description: string;
+    hidden?: boolean;
+    tiers?: LocalDirectoryTier[];
+    current_tier?: string | number | null;
+    [key: string]: unknown;
+}
+
+interface LocalDirectoryTier {
+    key: string | number;
+    name?: string;
+    simple_icon_url?: string;
+    simple_icon_raster_url?: string;
+    complex_icon_static_url?: string;
+    complex_icon_animated_url?: string;
+    [key: string]: unknown;
+}
+
+function badgeImageKey(image: unknown): string | undefined {
+    if (typeof image !== "string" || !image) return;
+    return image.split(/[?#]/)[0].split("/").pop();
+}
+
+function badgeLabelKey(label: string): string {
+    return label.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function toDirectoryBadge(userId: string, entry: BadgeEntry, profile: ProfileData, native?: LocalDirectoryBadge): LocalDirectoryBadge {
+    const modern = /^(Account Age|Streaming|Game Time|Game Variety):\s*(.+)$/.exec(entry.name);
+    const tierName = modern?.[2];
+    const imageKey = badgeImageKey(entry.image);
+    const matchesImage = (image: unknown) => imageKey != null && badgeImageKey(image) === imageKey;
+    const nativeTiers = Array.isArray(native?.tiers) ? native.tiers : [];
+    const tier = nativeTiers.find(t => matchesImage(t.simple_icon_url) || matchesImage(t.simple_icon_raster_url))
+        ?? nativeTiers.find(t => badgeLabelKey(t.name ?? String(t.key)) === badgeLabelKey(tierName ?? entry.name))
+        ?? (matchesImage(native?.simple_icon_url) || matchesImage(native?.simple_icon_raster_url)
+            ? nativeTiers.find(t => t.key === native?.current_tier) : undefined);
+    const sameTier = tier != null && tier.key === native?.current_tier;
+    const sameImage = matchesImage(native?.simple_icon_url) || matchesImage(native?.simple_icon_raster_url);
+    const useNativeArtwork = sameTier || sameImage || (!modern && !nativeTiers.length);
+    const fallbackTier: LocalDirectoryTier | undefined = tierName ? {
+        key: badgeLabelKey(tierName), name: tierName, owned: true,
+        simple_icon_url: entry.image, complex_icon_static_url: entry.image,
+        milestone_text: entry.description,
+    } : undefined;
+    const selectedTier = tier ?? fallbackTier;
+    const description = toNativeBadge(entry, profile.legacyUsername).description;
+    const amount = /[\d,]+/.exec(entry.description)?.[0];
+    const activityLabel = modern?.[1] === "Game Variety" && amount ? `${amount} games played`
+        : (modern?.[1] === "Game Time" || modern?.[1] === "Streaming") && amount ? `${amount} hours`
+            : description;
+    const infoLabel = entry.tooltipText ?? (useNativeArtwork && typeof native?.info_label === "string" ? native.info_label : activityLabel);
+    const complexImage = entry.largeImage || tier?.complex_icon_static_url
+        || (useNativeArtwork && typeof native?.complex_icon_static_url === "string" ? native.complex_icon_static_url : undefined)
+        || entry.image;
+    const animatedImage = entry.animatedImage || (!entry.largeImage ? tier?.complex_icon_animated_url
+        || (useNativeArtwork && typeof native?.complex_icon_animated_url === "string" ? native.complex_icon_animated_url : undefined) : undefined);
+    return {
+        ...native,
+        badge_id: customBadgeId(userId, entry),
+        name: modern ? (native?.name ?? modern[1]) : entry.name,
+        description,
+        info_label: infoLabel,
+        rarity: native?.rarity ?? 1,
+        simple_icon_url: entry.image,
+        simple_icon_raster_url: entry.image,
+        complex_icon_static_url: complexImage,
+        complex_icon_animated_url: animatedImage,
+        owned: true, hidden: false, is_earnable: false, has_updates: false,
+        previous_acked_tier: null,
+        obtained_at: entry.sinceDate ? new Date(entry.sinceDate).toISOString() : undefined,
+        tiers: tier ? nativeTiers.map((value, index) => ({ ...value, owned: index <= nativeTiers.indexOf(tier) }))
+            : selectedTier ? [ { ...selectedTier, owned: true } ] : [],
+        current_tier: selectedTier?.key ?? null, next_tier: null,
+        requirements: native?.requirements ?? [],
+        stats: sameTier ? native?.stats : undefined,
+        progress: sameTier ? native?.progress : undefined,
+    };
+}
+
+function mergeDirectoryBadges(userId: string | undefined, existing: LocalDirectoryBadge[]): LocalDirectoryBadge[] {
+    const id = userId ?? UserStore.getCurrentUser()?.id;
+    const profile = getEffectiveProfile(id);
+    if (!id || !profile) return existing;
+    const entries = getDisplayEntries(profile.badges);
+    const families = new Set(entries.map(entryBadgeFamily).filter(Boolean));
+    const preserved = existing.filter(b => !isCustomBadgeId(b.badge_id) && !families.has(String(b.badge_id)));
+    const injected = entries.map(entry => toDirectoryBadge(id, entry, profile,
+        existing.find(b => String(b.badge_id) === entryBadgeFamily(entry))
+        ?? existing.find(b => b.badge_id === customBadgeId(id, entry))));
+    const starts = new Set(entries.filter(entry => entry.position === "START").map(entry => customBadgeId(id, entry)));
+    return orderProfileBadges([...injected.filter(b => starts.has(String(b.badge_id))), ...preserved, ...injected.filter(b => !starts.has(String(b.badge_id)))], profile, b => String(b.badge_id))
+        .map(b => profile.hiddenBadgeIds.includes(String(b.badge_id)) ? { ...b, hidden: true }
+            : profile.visibleBadgeIds.includes(String(b.badge_id)) ? { ...b, hidden: false } : b);
+}
+
+function getDirectoryBadge(badgeId: unknown, userId?: string): LocalDirectoryBadge | undefined {
+    if (!isCustomBadgeId(badgeId)) return;
+    const directory = fluxStores.get("BadgeDirectoryStore") as (object & { getBadges(userId?: string): LocalDirectoryBadge[]; }) | undefined;
+    return mergeDirectoryBadges(userId, directory?.getBadges(userId) ?? []).find(b => b.badge_id === badgeId);
+}
+
+function emitProfileChanges() {
+    for (const name of ["BadgeDirectoryStore", "UserProfileStore", "UserStore"]) fluxStores.get(name)?.emitChange();
+}
+
+let pendingProfileSave = Promise.resolve();
+
+function commitProfile(userId: string, profile: ProfileData): Promise<void> {
+    if (userId !== UserStore.getCurrentUser()?.id) return Promise.resolve();
+    cachedProfile = normalizeProfileData(profile);
+    profileOwnerId = userId;
+    invalidateProfileCaches();
+    updateRuntimeHooks();
+    emitProfileChanges();
+    const snapshot = cachedProfile;
+    pendingProfileSave = pendingProfileSave.catch(e => console.error("[CustomProfiles] save failed", e))
+        .then(() => saveProfileData(userId, snapshot));
+    return pendingProfileSave;
+}
+
+function saveBadgeOrder(order: unknown): boolean {
+    if (!profileOwnerId || profileOwnerId !== UserStore.getCurrentUser()?.id || !isEnabled() || !getDisplayEntries(cachedProfile.badges).length || !Array.isArray(order)) return false;
+    const badgeDisplayOrder = [...new Set(order.filter(id => typeof id === "string" || typeof id === "number").map(String))];
+    void commitProfile(profileOwnerId, { ...cachedProfile, badgeDisplayOrder }).catch(e => console.error("[CustomProfiles] save failed", e));
+    return true;
+}
+
+function saveBadgeVisibility(options: { badgeId?: string | number; hidden?: boolean; }): boolean {
+    if (!profileOwnerId || profileOwnerId !== UserStore.getCurrentUser()?.id || !isEnabled() || !getDisplayEntries(cachedProfile.badges).length || options?.badgeId == null || typeof options.hidden !== "boolean") return false;
+    const id = String(options.badgeId);
+    const hiddenBadgeIds = cachedProfile.hiddenBadgeIds.filter(hidden => hidden !== id);
+    const visibleBadgeIds = cachedProfile.visibleBadgeIds.filter(visible => visible !== id);
+    if (options.hidden) hiddenBadgeIds.push(id);
+    else visibleBadgeIds.push(id);
+    void commitProfile(profileOwnerId, { ...cachedProfile, hiddenBadgeIds, visibleBadgeIds }).catch(e => console.error("[CustomProfiles] save failed", e));
+    return true;
+}
+
+function sanitizeBadgeChanges(event: Record<string, unknown>): Record<string, unknown> {
+    const next = { ...event };
+    for (const key of ["pendingBadgeDisplayOrder", "pendingBadgeHiddenBadges"]) {
+        const value = next[key];
+        if (Array.isArray(value) && value.some(isCustomBadgeId)) {
+            const native = value.filter(id => !isCustomBadgeId(id));
+            next[key] = native.length ? native : undefined;
+        }
+    }
+    return next;
 }
 
 function formatSinceDate(timestamp: number | null | undefined): string {
@@ -1312,11 +1590,13 @@ function toNativeBadge(entry: BadgeEntry, legacyUsername: string | null) {
     if (entry.discordBadgeId === "legacy_username" && legacyUsername) {
         description = `Originally known as ${legacyUsername}`;
     }
+    if (entry.badgeType === "lastmeadow") description = `Level ${entry.level ?? 1} Reached`;
+    if (entry.appName) description = description.replace("App Name", entry.appName);
 
     return {
-        id: entry.discordBadgeId!,
+        id: entry.discordBadgeId ?? entry.id,
         description,
-        icon: entry.discordIcon!,
+        icon: entry.discordIcon ?? "",
         link: entry.badgeType === "nitro" || entry.badgeType === "boost"
             ? undefined
             : (entry.link || undefined),
@@ -1324,7 +1604,7 @@ function toNativeBadge(entry: BadgeEntry, legacyUsername: string | null) {
 }
 
 function hasSpoofedNitro(): boolean {
-    return getDisplayNativeBadges(cachedProfile.badges).some(e => e.badgeType === "nitro");
+    return getDisplayEntries(cachedProfile.badges).some(e => e.badgeType === "nitro" || e.name === "Nitro (New Look)");
 }
 
 function syncPremiumOverride() {
@@ -1370,12 +1650,6 @@ function getPremiumGuildSinceDate(ms: number): Date {
     return cachedPremiumGuildSince;
 }
 
-function getHookBadges(profile: ProfileData) {
-    const displayEntries = getDisplayNativeBadges(profile.badges);
-    const badges = displayEntries.map(e => toNativeBadge(e, profile.legacyUsername));
-    return { displayEntries, badges };
-}
-
 function profileBadgesMatch(
     existing: UserProfile["badges"] | undefined,
     next: NonNullable<UserProfile["badges"]>,
@@ -1385,27 +1659,17 @@ function profileBadgesMatch(
         badge.id === next[i].id
         && badge.description === next[i].description
         && badge.icon === next[i].icon
+        && (badge as { iconSrc?: string; }).iconSrc === (next[i] as { iconSrc?: string; }).iconSrc
+        && badge.link === next[i].link
     );
 }
 
 function applyProfileOverrides(user: UserProfile, profile: ProfileData): UserProfile {
-    const { displayEntries, badges: hookBadges } = getHookBadges(profile);
+    const displayEntries = getDisplayEntries(profile.badges);
     const changes: Partial<UserProfile> = {};
 
     if (displayEntries.length > 0) {
-        const existing = user.badges ?? [];
-        const nativeIds = new Set(displayEntries.map(e => e.discordBadgeId));
-        const allPresetIds = new Set(
-            PRESETS.flatMap(cat => cat.badges.map(p => p.discordBadgeId).filter(Boolean))
-        );
-        const filteredExisting = existing.filter(b =>
-            !nativeIds.has(b.id)
-            && !allPresetIds.has(b.id)
-            && !b.id.startsWith("premium_tenure")
-            && b.id !== "premium"
-            && !b.id.startsWith("guild_booster")
-        );
-        const nextBadges = [...filteredExisting, ...hookBadges];
+        const nextBadges = mergeProfileBadges(user.userId, user.badges ?? [], profile);
         if (!profileBadgesMatch(user.badges, nextBadges)) {
             changes.badges = nextBadges;
         }
@@ -1489,67 +1753,18 @@ function getOwnAvatarDecoration(user?: User | null) {
     return buildAvatarDecoration(getEffectiveProfile(user.id)?.avatarDecoration ?? null);
 }
 
-function BadgeModal({ modalProps, badge }: { modalProps: any; badge: BadgeEntry; }) {
-    return (
-        <ModalRoot {...modalProps}>
-            <ModalHeader>
-                <img src={badge.image} style={{ width: "24px", height: "24px", marginRight: "8px" }} />
-                <Forms.FormTitle tag="h4" style={{ margin: 0 }}>{badge.name}</Forms.FormTitle>
-                <ModalCloseButton onClick={modalProps.onClose} />
-            </ModalHeader>
-            <ModalContent>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "center", padding: "24px 16px", gap: "16px" }}>
-                    <img src={badge.image} style={{ width: "80px", height: "80px" }} />
-                    <Forms.FormTitle tag="h3" style={{ margin: 0, textAlign: "center" }}>{badge.description}</Forms.FormTitle>
-                    <Forms.FormText style={{ textAlign: "center", color: "var(--text-muted)" }}>
-                        {badge.name}
-                    </Forms.FormText>
-                </div>
-            </ModalContent>
-            {badge.link && (
-                <ModalFooter>
-                    <Button onClick={() => window.open(badge.link, "_blank")}>Open</Button>
-                </ModalFooter>
-            )}
-        </ModalRoot>
-    );
-}
-
-const customBadgesProvider: ProfileBadge = {
-    id: "customprofiles_custom_badges",
-    getBadges({ userId }) {
-        const profile = getEffectiveProfile(userId);
-        if (!profile) return [];
-
-        return profile.badges
-            .filter(entry => !isNativeBadge(entry) && entry.image)
-            .map(entry => ({
-                id: `customprofiles_${userId}_${entry.id}`,
-                description: entry.description || entry.name,
-                iconSrc: entry.image,
-                position: entry.position === "START" ? BadgePosition.START : BadgePosition.END,
-                onClick: () => openModal(props => (
-                    <BadgeModal modalProps={props} badge={entry} />
-                )),
-            }));
-    },
-};
-
-function registerCustomBadges() {
-    if (activeBadges.length > 0) return;
-    activeBadges.push(customBadgesProvider);
-    addProfileBadge(customBadgesProvider);
-}
-
 async function loadProfile() {
     const currentUser = UserStore.getCurrentUser();
     if (!currentUser?.id) return;
 
-    profileOwnerId = String(currentUser.id);
-    cachedProfile = await loadProfileData(profileOwnerId);
+    const userId = String(currentUser.id);
+    const profile = await loadProfileData(userId);
+    if (UserStore.getCurrentUser()?.id !== userId) return;
+    profileOwnerId = userId;
+    cachedProfile = profile;
     invalidateProfileCaches();
     updateRuntimeHooks();
-    registerCustomBadges();
+    emitProfileChanges();
     await fetchRemoteProfiles();
     if (getSyncApiBase()) await uploadProfile(profileOwnerId, cachedProfile);
 }
@@ -1588,12 +1803,19 @@ function ProfileEditor() {
     const [presets, setPresets] = React.useState<SavedPreset[]>([]);
     const [presetName, setPresetName] = React.useState("");
     const [importJson, setImportJson] = React.useState("");
+    const [badgeSearch, setBadgeSearch] = React.useState("");
 
     React.useEffect(() => {
         const currentUser = UserStore.getCurrentUser();
         if (!currentUser) return;
         loadProfileData(currentUser.id).then(setProfile);
         loadPresets(currentUser.id).then(setPresets);
+        const store = fluxStores.get("UserProfileStore");
+        const onChange = () => {
+            if (profileOwnerId === currentUser.id) setProfile(cachedProfile);
+        };
+        store?.addChangeListener(onChange);
+        return () => store?.removeChangeListener(onChange);
     }, []);
 
     const save = async (updated: ProfileData) => {
@@ -1602,14 +1824,13 @@ function ProfileEditor() {
 
         setProfile(updated);
         try {
-            await saveProfileData(currentUser.id, updated);
-            await loadProfile();
+            await commitProfile(currentUser.id, updated);
         } catch (e) {
             console.error("[CustomProfiles] save failed", e);
         }
     };
 
-    const updateBadge = (id: string, field: keyof BadgeEntry, value: string) =>
+    const updateBadge = (id: string, field: keyof BadgeEntry, value: string | undefined) =>
         save({ ...profile, badges: profile.badges.map(b => b.id === id ? { ...b, [field]: value } : b) });
 
     const updateBadgeSinceDate = (id: string, value: string) =>
@@ -1632,6 +1853,17 @@ function ProfileEditor() {
 
     const removeBadge = (id: string) =>
         save({ ...profile, badges: profile.badges.filter(b => b.id !== id) });
+
+    const moveBadge = (entry: BadgeEntry, offset: number) => {
+        const userId = UserStore.getCurrentUser()?.id;
+        if (!userId) return;
+        const badges = orderProfileBadges(getDisplayEntries(profile.badges), profile, b => customBadgeId(userId, b));
+        const index = badges.findIndex(b => b.id === entry.id);
+        const target = index + offset;
+        if (index < 0 || target < 0 || target >= badges.length) return;
+        [badges[index], badges[target]] = [badges[target], badges[index]];
+        save({ ...profile, badgeDisplayOrder: badges.map(b => customBadgeId(userId, b)) });
+    };
 
     const addBadge = () => save({
         ...profile,
@@ -1661,8 +1893,11 @@ function ProfileEditor() {
     const removeConnectedAccount = (id: string) =>
         save({ ...profile, connectedAccounts: profile.connectedAccounts.filter(c => c.id !== id) });
 
-    const addPreset = (preset: PresetBadge) =>
+    const addPreset = (preset: PresetBadge) => {
+        const existing = profile.badges.find(entry => entry.name === preset.name || entry.image === preset.image);
+        if (existing) return;
         save({ ...profile, badges: [...profile.badges, presetToEntry(preset)] });
+    };
 
     const saveNamedPreset = async () => {
         const currentUser = UserStore.getCurrentUser();
@@ -1726,17 +1961,17 @@ function ProfileEditor() {
             </Button>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(300px, 1fr))", gap: "16px" }}>
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Basic Info</Forms.FormTitle>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Basic Info</Heading>
                     <label style={{ display: "flex", alignItems: "center", gap: "8px", cursor: "pointer", marginBottom: "12px" }}>
                         <input
                             type="checkbox"
                             checked={profile.enabled}
                             onChange={e => save({ ...profile, enabled: e.target.checked })}
                         />
-                        <Forms.FormText style={{ margin: 0 }}>Enabled</Forms.FormText>
+                        <Text style={{ margin: 0 }}>Enabled</Text>
                     </label>
 
-                    <Forms.FormText>Display Name</Forms.FormText>
+                    <Text>Display Name</Text>
                     <input
                         style={inputStyle}
                         value={profile.globalName ?? ""}
@@ -1744,7 +1979,7 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, globalName: valueOrNull(e.target.value) })}
                     />
 
-                    <Forms.FormText>Username</Forms.FormText>
+                    <Text>Username</Text>
                     <input
                         style={inputStyle}
                         value={profile.username ?? ""}
@@ -1752,7 +1987,7 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, username: valueOrNull(e.target.value)?.replace(/^@/, "") ?? null })}
                     />
 
-                    <Forms.FormText>Server Nickname</Forms.FormText>
+                    <Text>Server Nickname</Text>
                     <input
                         style={inputStyle}
                         value={profile.nick ?? ""}
@@ -1760,7 +1995,7 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, nick: valueOrNull(e.target.value) })}
                     />
 
-                    <Forms.FormText>Bio</Forms.FormText>
+                    <Text>Bio</Text>
                     <textarea
                         style={textareaStyle}
                         value={profile.bio ?? ""}
@@ -1768,7 +2003,7 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, bio: valueOrNull(e.target.value) })}
                     />
 
-                    <Forms.FormText>Pronouns</Forms.FormText>
+                    <Text>Pronouns</Text>
                     <input
                         style={inputStyle}
                         value={profile.pronouns ?? ""}
@@ -1778,9 +2013,9 @@ function ProfileEditor() {
                 </div>
 
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Banner & Avatar</Forms.FormTitle>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Banner & Avatar</Heading>
 
-                    <Forms.FormText>Banner URL</Forms.FormText>
+                    <Text>Banner URL</Text>
                     <input
                         style={inputStyle}
                         value={profile.bannerUrl ?? ""}
@@ -1788,7 +2023,7 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, bannerUrl: trimOrNull(e.target.value) })}
                     />
 
-                    <Forms.FormText>Avatar URL</Forms.FormText>
+                    <Text>Avatar URL</Text>
                     <input
                         style={inputStyle}
                         value={profile.avatarUrl ?? ""}
@@ -1796,8 +2031,8 @@ function ProfileEditor() {
                         onChange={e => save({ ...profile, avatarUrl: trimOrNull(e.target.value) })}
                     />
 
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px", marginTop: "16px" }}>Avatar Decoration</Forms.FormTitle>
-                    <Forms.FormText>Asset</Forms.FormText>
+                    <Heading tag="h5" style={{ marginBottom: "8px", marginTop: "16px" }}>Avatar Decoration</Heading>
+                    <Text>Asset</Text>
                     <input
                         style={inputStyle}
                         value={profile.avatarDecoration?.asset ?? ""}
@@ -1810,7 +2045,7 @@ function ProfileEditor() {
                             },
                         })}
                     />
-                    <Forms.FormText>Sku ID</Forms.FormText>
+                    <Text>Sku ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.avatarDecoration?.skuId ?? ""}
@@ -1825,8 +2060,8 @@ function ProfileEditor() {
                         }}
                     />
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         disabled={!profile.avatarDecoration}
                         onClick={() => save({ ...profile, avatarDecoration: null })}
                     >
@@ -1835,10 +2070,10 @@ function ProfileEditor() {
                 </div>
 
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Profile Effects</Forms.FormTitle>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Profile Effects</Heading>
 
-                    <Forms.FormTitle tag="h6" style={{ marginBottom: "8px" }}>Nameplate</Forms.FormTitle>
-                    <Forms.FormText>Asset</Forms.FormText>
+                    <Heading tag="h6" style={{ marginBottom: "8px" }}>Nameplate</Heading>
+                    <Text>Asset</Text>
                     <input
                         style={inputStyle}
                         value={profile.nameplate?.asset ?? ""}
@@ -1852,7 +2087,7 @@ function ProfileEditor() {
                             },
                         })}
                     />
-                    <Forms.FormText>Sku ID</Forms.FormText>
+                    <Text>Sku ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.nameplate?.skuId ?? ""}
@@ -1863,7 +2098,7 @@ function ProfileEditor() {
                                 : null,
                         })}
                     />
-                    <Forms.FormText>Label</Forms.FormText>
+                    <Text>Label</Text>
                     <input
                         style={inputStyle}
                         value={profile.nameplate?.label ?? ""}
@@ -1872,7 +2107,7 @@ function ProfileEditor() {
                             nameplate: { ...profile.nameplate, label: trimOrNull(e.target.value) ?? "" },
                         })}
                     />
-                    <Forms.FormText>Palette</Forms.FormText>
+                    <Text>Palette</Text>
                     <input
                         style={inputStyle}
                         value={profile.nameplate?.palette ?? ""}
@@ -1882,16 +2117,16 @@ function ProfileEditor() {
                         })}
                     />
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         disabled={!profile.nameplate}
                         onClick={() => save({ ...profile, nameplate: null })}
                     >
                         Clear Nameplate
                     </Button>
 
-                    <Forms.FormTitle tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Profile Effect</Forms.FormTitle>
-                    <Forms.FormText>Sku ID</Forms.FormText>
+                    <Heading tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Profile Effect</Heading>
+                    <Text>Sku ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.profileEffect?.skuId ?? ""}
@@ -1902,7 +2137,7 @@ function ProfileEditor() {
                                 : null,
                         })}
                     />
-                    <Forms.FormText>Static Frame URL</Forms.FormText>
+                    <Text>Static Frame URL</Text>
                     <input
                         style={inputStyle}
                         value={profile.profileEffect?.staticFrameSrc ?? ""}
@@ -1911,7 +2146,7 @@ function ProfileEditor() {
                             profileEffect: { ...profile.profileEffect, staticFrameSrc: trimOrNull(e.target.value) ?? undefined },
                         })}
                     />
-                    <Forms.FormText>Reduced Motion URL</Forms.FormText>
+                    <Text>Reduced Motion URL</Text>
                     <input
                         style={inputStyle}
                         value={profile.profileEffect?.reducedMotionSrc ?? ""}
@@ -1921,8 +2156,8 @@ function ProfileEditor() {
                         })}
                     />
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         disabled={!profile.profileEffect}
                         onClick={() => save({ ...profile, profileEffect: null })}
                     >
@@ -1931,9 +2166,9 @@ function ProfileEditor() {
                 </div>
 
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Colors & Styles</Forms.FormTitle>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Colors & Styles</Heading>
 
-                    <Forms.FormTitle tag="h6" style={{ marginBottom: "8px" }}>Profile Gradient</Forms.FormTitle>
+                    <Heading tag="h6" style={{ marginBottom: "8px" }}>Profile Gradient</Heading>
                     {profile.themeColors && (
                         <div
                             style={{
@@ -1969,8 +2204,8 @@ function ProfileEditor() {
                         />
                     </div>
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         style={{ marginTop: "8px" }}
                         disabled={profile.themeColors == null}
                         onClick={() => save({ ...profile, themeColors: null })}
@@ -1978,15 +2213,15 @@ function ProfileEditor() {
                         Clear Gradient
                     </Button>
 
-                    <Forms.FormTitle tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Accent Color</Forms.FormTitle>
+                    <Heading tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Accent Color</Heading>
                     <ColorPicker
                         color={profile.accentColor ?? 0x5865f2}
                         label={<BaseText size="xs" style={{ marginTop: "4px" }}>Accent</BaseText>}
                         onChange={(color: number) => save({ ...profile, accentColor: color })}
                     />
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         style={{ marginTop: "8px" }}
                         disabled={profile.accentColor == null}
                         onClick={() => save({ ...profile, accentColor: null })}
@@ -1994,8 +2229,8 @@ function ProfileEditor() {
                         Clear Accent
                     </Button>
 
-                    <Forms.FormTitle tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Display Name Styles</Forms.FormTitle>
-                    <Forms.FormText>Font ID</Forms.FormText>
+                    <Heading tag="h6" style={{ marginBottom: "8px", marginTop: "16px" }}>Display Name Styles</Heading>
+                    <Text>Font ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.displayNameStyles?.font_id ?? ""}
@@ -2010,7 +2245,7 @@ function ProfileEditor() {
                             });
                         }}
                     />
-                    <Forms.FormText>Effect ID</Forms.FormText>
+                    <Text>Effect ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.displayNameStyles?.effect_id ?? ""}
@@ -2041,8 +2276,8 @@ function ProfileEditor() {
                         ))}
                     </div>
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         style={{ marginTop: "8px" }}
                         disabled={!profile.displayNameStyles}
                         onClick={() => save({ ...profile, displayNameStyles: null })}
@@ -2052,8 +2287,8 @@ function ProfileEditor() {
                 </div>
 
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Clan Tag</Forms.FormTitle>
-                    <Forms.FormText>Guild ID</Forms.FormText>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Clan Tag</Heading>
+                    <Text>Guild ID</Text>
                     <input
                         style={inputStyle}
                         value={profile.primaryGuild?.identityGuildId ?? ""}
@@ -2067,7 +2302,7 @@ function ProfileEditor() {
                             },
                         })}
                     />
-                    <Forms.FormText>Tag</Forms.FormText>
+                    <Text>Tag</Text>
                     <input
                         style={inputStyle}
                         value={profile.primaryGuild?.tag ?? ""}
@@ -2076,7 +2311,7 @@ function ProfileEditor() {
                             primaryGuild: { ...profile.primaryGuild, tag: e.target.value },
                         })}
                     />
-                    <Forms.FormText>Badge Hash</Forms.FormText>
+                    <Text>Badge Hash</Text>
                     <select
                         style={inputStyle}
                         value={profile.primaryGuild?.badge ?? ""}
@@ -2100,8 +2335,8 @@ function ProfileEditor() {
                         </div>
                     )}
                     <Button
-                        size={Button.Sizes.SMALL}
-                        color={Button.Colors.RED}
+                        size="small"
+                        variant="dangerPrimary"
                         disabled={!profile.primaryGuild}
                         onClick={() => save({ ...profile, primaryGuild: null })}
                     >
@@ -2110,16 +2345,16 @@ function ProfileEditor() {
                 </div>
 
                 <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                    <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Data Management</Forms.FormTitle>
+                    <Heading tag="h5" style={{ marginBottom: "8px" }}>Data Management</Heading>
 
-                    <Forms.FormText>Preset Name</Forms.FormText>
+                    <Text>Preset Name</Text>
                     <input
                         style={inputStyle}
                         value={presetName}
                         placeholder="preset name"
                         onChange={e => setPresetName(e.target.value)}
                     />
-                    <Button size={Button.Sizes.SMALL} disabled={!trimOrNull(presetName)} onClick={saveNamedPreset}>
+                    <Button size="small" disabled={!trimOrNull(presetName)} onClick={saveNamedPreset}>
                         Save Preset
                     </Button>
 
@@ -2127,36 +2362,36 @@ function ProfileEditor() {
                         <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginTop: "12px" }}>
                             {presets.map(preset => (
                                 <div key={preset.name} style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-                                    <Forms.FormText style={{ flex: 1 }}>{preset.name}</Forms.FormText>
-                                    <Button size={Button.Sizes.SMALL} onClick={() => loadNamedPreset(preset)}>Load</Button>
-                                    <Button size={Button.Sizes.SMALL} color={Button.Colors.RED} onClick={() => deleteNamedPreset(preset.name)}>Delete</Button>
+                                    <Text style={{ flex: 1 }}>{preset.name}</Text>
+                                    <Button size="small" onClick={() => loadNamedPreset(preset)}>Load</Button>
+                                    <Button size="small" variant="dangerPrimary" onClick={() => deleteNamedPreset(preset.name)}>Delete</Button>
                                 </div>
                             ))}
                         </div>
                     )}
 
                     <div style={{ display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" }}>
-                        <Button size={Button.Sizes.SMALL} onClick={exportProfile}>Export JSON</Button>
-                        <Button size={Button.Sizes.SMALL} onClick={loadFromStorage}>Load from Storage</Button>
+                        <Button size="small" onClick={exportProfile}>Export JSON</Button>
+                        <Button size="small" onClick={loadFromStorage}>Load from Storage</Button>
                     </div>
 
-                    <Forms.FormText style={{ marginTop: "12px" }}>Import JSON</Forms.FormText>
+                    <Text style={{ marginTop: "12px" }}>Import JSON</Text>
                     <textarea
                         style={textareaStyle}
                         value={importJson}
                         placeholder="{}"
                         onChange={e => setImportJson(e.target.value)}
                     />
-                    <Button size={Button.Sizes.SMALL} disabled={!importJson.trim()} onClick={importProfile}>
+                    <Button size="small" disabled={!importJson.trim()} onClick={importProfile}>
                         Import
                     </Button>
                 </div>
             </div>
 
             <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                <Forms.FormTitle tag="h5" style={{ marginBottom: "8px" }}>Account Creation Date</Forms.FormTitle>
+                <Heading tag="h5" style={{ marginBottom: "8px" }}>Account Creation Date</Heading>
 
-                <Forms.FormText>Custom Date</Forms.FormText>
+                <Text>Custom Date</Text>
                 <input
                     type="date"
                     style={inputStyle}
@@ -2165,13 +2400,13 @@ function ProfileEditor() {
                 />
 
                 {realAccountDate != null && (
-                    <Forms.FormText style={{ marginBottom: "8px", color: "var(--text-muted)" }}>
+                    <Text style={{ marginBottom: "8px", color: "var(--text-muted)" }}>
                         Actual: {new Date(realAccountDate).toLocaleDateString()}
-                    </Forms.FormText>
+                    </Text>
                 )}
 
                 <Button
-                    size={Button.Sizes.SMALL}
+                    size="small"
                     disabled={profile.accountDate == null}
                     onClick={() => save({ ...profile, accountDate: null })}
                 >
@@ -2180,29 +2415,52 @@ function ProfileEditor() {
             </div>
 
             <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                <Forms.FormTitle tag="h5" style={{ marginBottom: "12px" }}>Presets</Forms.FormTitle>
+                <Heading tag="h5">Your Badges</Heading>
+                <Text>Selected badges appear on your profile, in View Badges, and in Customize your badges. Visibility and order changes save locally straight away. Discord may put extra badges in the profile overflow menu.</Text>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
+                    {orderProfileBadges(getDisplayEntries(profile.badges), profile, entry => customBadgeId(UserStore.getCurrentUser()?.id ?? "", entry)).map(entry => {
+                        const id = customBadgeId(UserStore.getCurrentUser()?.id ?? "", entry);
+                        const hidden = profile.hiddenBadgeIds.includes(id);
+                        return (
+                            <div key={entry.id} style={{ padding: "8px", borderRadius: "8px", background: "var(--background-tertiary)", display: "flex", alignItems: "center", gap: "8px" }}>
+                                <img src={entry.image} alt={entry.name} title={entry.name} style={{ width: "28px", height: "28px", opacity: hidden ? 0.35 : 1 }} />
+                                <Button size="small" onClick={() => save({ ...profile, hiddenBadgeIds: hidden ? profile.hiddenBadgeIds.filter(value => value !== id) : [...profile.hiddenBadgeIds, id] })}>{hidden ? "Show" : "Hide"}</Button>
+                                <Button size="small" aria-label={`Move ${entry.name} earlier`} onClick={() => moveBadge(entry, -1)}>←</Button>
+                                <Button size="small" aria-label={`Move ${entry.name} later`} onClick={() => moveBadge(entry, 1)}>→</Button>
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
+
+            <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
+                <Heading tag="h5" style={{ marginBottom: "12px" }}>Badge Presets</Heading>
+                <input aria-label="Search badge presets" style={inputStyle} value={badgeSearch} placeholder="Search all badges..." onChange={event => setBadgeSearch(event.target.value)} />
                 <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
-                    {PRESETS.map(cat => (
+                    {PRESETS.filter(cat => !badgeSearch || cat.badges.some(preset => `${cat.category} ${preset.name}`.toLowerCase().includes(badgeSearch.toLowerCase()))).map(cat => (
                         <div key={cat.category}>
                             <div
                                 onClick={() => setOpenCategory(openCategory === cat.category ? null : cat.category)}
                                 style={{ cursor: "pointer", padding: "6px 8px", background: "var(--background-tertiary)", borderRadius: "4px", display: "flex", justifyContent: "space-between", alignItems: "center" }}
                             >
-                                <Forms.FormText style={{ fontWeight: 600 }}>{cat.category}</Forms.FormText>
-                                <Forms.FormText>{openCategory === cat.category ? "▲" : "▼"}</Forms.FormText>
+                                <Text style={{ fontWeight: 600 }}>{cat.category}</Text>
+                                <Text>{openCategory === cat.category ? "▲" : "▼"}</Text>
                             </div>
-                            {openCategory === cat.category && (
+                            {(badgeSearch || openCategory === cat.category) && (
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", padding: "8px 4px" }}>
-                                    {cat.badges.map(preset => (
-                                        <div
+                                    {cat.badges.filter(preset => !badgeSearch || `${cat.category} ${preset.name}`.toLowerCase().includes(badgeSearch.toLowerCase())).map(preset => (
+                                        <button
                                             key={preset.name}
                                             title={preset.name}
+                                            type="button"
+                                            aria-label={`Add ${preset.name}`}
+                                            disabled={profile.badges.some(entry => entry.name === preset.name || entry.image === preset.image)}
                                             onClick={() => addPreset(preset)}
-                                            style={{ cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", padding: "6px", borderRadius: "6px", background: "var(--background-tertiary)", width: "64px" }}
+                                            style={{ cursor: "pointer", display: "flex", flexDirection: "column", alignItems: "center", gap: "4px", padding: "6px", border: 0, borderRadius: "6px", background: "var(--background-tertiary)", width: "64px" }}
                                         >
-                                            <img src={preset.image} style={{ width: "24px", height: "24px" }} />
-                                            <Forms.FormText style={{ fontSize: "10px", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%" }}>{preset.name}</Forms.FormText>
-                                        </div>
+                                            <img src={preset.image} alt="" style={{ width: "24px", height: "24px" }} />
+                                            <Text style={{ fontSize: "10px", textAlign: "center", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", width: "100%" }}>{preset.name}</Text>
+                                        </button>
                                     ))}
                                 </div>
                             )}
@@ -2214,30 +2472,37 @@ function ProfileEditor() {
             {profile.badges.map(badge => (
                 <div key={badge.id} style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px", display: "flex", flexDirection: "column", gap: "4px" }}>
                     <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-                        <Forms.FormTitle tag="h5" style={{ margin: 0 }}>{badge.name || "Badge"}</Forms.FormTitle>
+                        <Heading tag="h5" style={{ margin: 0 }}>{badge.name || "Badge"}</Heading>
                         {badge.image && <img src={badge.image} title={badge.description} style={{ width: "24px", height: "24px" }} />}
                     </div>
 
-                    <Forms.FormText>Name</Forms.FormText>
+                    <Text>Name</Text>
                     <input style={inputStyle} value={badge.name} onChange={e => updateBadge(badge.id, "name", e.target.value)} />
 
                     {badge.badgeType !== "lastmeadow" && badge.badgeType !== "orbs" && (
                         <>
-                            <Forms.FormText>Description</Forms.FormText>
+                            <Text>Description</Text>
                             <input style={inputStyle} value={badge.description} onChange={e => updateBadge(badge.id, "description", e.target.value)} />
                         </>
                     )}
 
                     {!isNativeBadge(badge) && (
                         <>
-                            <Forms.FormText>Image URL</Forms.FormText>
+                            <Text>Image URL</Text>
                             <input style={inputStyle} value={badge.image} placeholder="https://i.imgur.com/..." onChange={e => updateBadge(badge.id, "image", e.target.value)} />
                         </>
                     )}
 
+                    <Text>Tooltip image URL</Text>
+                    <input style={inputStyle} value={badge.largeImage ?? ""} placeholder="Automatic Discord artwork" onChange={e => updateBadge(badge.id, "largeImage", e.target.value)} />
+                    <Text>Animated tooltip image URL</Text>
+                    <input style={inputStyle} value={badge.animatedImage ?? ""} placeholder="Optional animated artwork" onChange={e => updateBadge(badge.id, "animatedImage", e.target.value)} />
+                    <Text>Tooltip text</Text>
+                    <input style={inputStyle} value={badge.tooltipText ?? ""} placeholder="Automatic badge details (e.g. 250 games played)" onChange={e => updateBadge(badge.id, "tooltipText", e.target.value || undefined)} />
+
                     {(badge.badgeType === "nitro" || badge.badgeType === "boost") && (
                         <>
-                            <Forms.FormText>{badge.badgeType === "nitro" ? "Subscriber Since" : "Boosting Since"}</Forms.FormText>
+                            <Text>{badge.badgeType === "nitro" ? "Subscriber Since" : "Boosting Since"}</Text>
                             <input
                                 type="date"
                                 style={inputStyle}
@@ -2249,7 +2514,7 @@ function ProfileEditor() {
 
                     {badge.badgeType === "lastmeadow" && (
                         <>
-                            <Forms.FormText>Level</Forms.FormText>
+                            <Text>Level</Text>
                             <input
                                 type="number"
                                 min={1}
@@ -2262,7 +2527,7 @@ function ProfileEditor() {
 
                     {badge.badgeType === "orbs" && (
                         <>
-                            <Forms.FormText>Rank</Forms.FormText>
+                            <Text>Rank</Text>
                             <input
                                 style={inputStyle}
                                 value={badge.description}
@@ -2274,14 +2539,14 @@ function ProfileEditor() {
 
                     {badge.badgeType !== "nitro" && badge.badgeType !== "boost" && badge.badgeType !== "lastmeadow" && badge.badgeType !== "orbs" && (
                         <>
-                            <Forms.FormText>Link</Forms.FormText>
+                            <Text>Link</Text>
                             <input style={inputStyle} value={badge.link} placeholder="https://..." onChange={e => updateBadge(badge.id, "link", e.target.value)} />
                         </>
                     )}
 
                     {!isNativeBadge(badge) && (
                         <>
-                            <Forms.FormText>Position</Forms.FormText>
+                            <Text>Position</Text>
                             <select value={badge.position} onChange={e => updateBadge(badge.id, "position", e.target.value)} style={inputStyle}>
                                 <option value="END">End</option>
                                 <option value="START">Start</option>
@@ -2289,20 +2554,20 @@ function ProfileEditor() {
                         </>
                     )}
 
-                    <Button color={Button.Colors.RED} size={Button.Sizes.SMALL} style={{ marginTop: "8px" }} onClick={() => removeBadge(badge.id)}>
+                    <Button variant="dangerPrimary" size="small" style={{ marginTop: "8px" }} onClick={() => removeBadge(badge.id)}>
                         Remove
                     </Button>
                 </div>
             ))}
 
-            <Button size={Button.Sizes.SMALL} onClick={addBadge}>+ Add Custom Badge</Button>
+            <Button size="small" onClick={addBadge}>+ Add Custom Badge</Button>
 
             <div style={{ background: "var(--background-secondary)", borderRadius: "8px", padding: "12px" }}>
-                <Forms.FormTitle tag="h5" style={{ marginBottom: "12px" }}>Connected Accounts</Forms.FormTitle>
+                <Heading tag="h5" style={{ marginBottom: "12px" }}>Connected Accounts</Heading>
 
                 {profile.connectedAccounts.map(account => (
                     <div key={account.id} style={{ background: "var(--background-tertiary)", borderRadius: "8px", padding: "12px", marginBottom: "8px", display: "flex", flexDirection: "column", gap: "8px" }}>
-                        <Forms.FormText>Platform Type</Forms.FormText>
+                        <Text>Platform Type</Text>
                         <select
                             style={{ ...inputStyle, color: "var(--text-normal)", backgroundColor: "var(--background-tertiary)" }}
                             value={account.type}
@@ -2324,7 +2589,7 @@ function ProfileEditor() {
                             <option value="domain">Domain</option>
                         </select>
 
-                        <Forms.FormText>Username/Name</Forms.FormText>
+                        <Text>Username/Name</Text>
                         <input
                             style={inputStyle}
                             value={account.name}
@@ -2338,16 +2603,16 @@ function ProfileEditor() {
                                 checked={account.verified}
                                 onChange={e => updateConnectedAccount(account.id, "verified", e.target.checked)}
                             />
-                            <Forms.FormText style={{ margin: 0 }}>Verified</Forms.FormText>
+                            <Text style={{ margin: 0 }}>Verified</Text>
                         </label>
 
-                        <Button color={Button.Colors.RED} size={Button.Sizes.SMALL} onClick={() => removeConnectedAccount(account.id)}>
+                        <Button variant="dangerPrimary" size="small" onClick={() => removeConnectedAccount(account.id)}>
                             Remove
                         </Button>
                     </div>
                 ))}
 
-                <Button size={Button.Sizes.SMALL} onClick={addConnectedAccount}>+ Add Connected Account</Button>
+                <Button size="small" onClick={addConnectedAccount}>+ Add Connected Account</Button>
             </div>
         </div>
     );
@@ -2385,7 +2650,70 @@ export default definePlugin({
 
     patches: [
         {
-            find: "UserProfileStore",
+            find: '"BadgeDirectoryStore"',
+            replacement: [
+                {
+                    match: /getBadges\((\i)\)\{(.*?)\}(?=hasCatalogFor\()/,
+                    replace: "getBadges($1){return $self.mergeDirectoryBadges($1,(()=>{$2})());}"
+                },
+                {
+                    match: /getBadgeById\((\i),(\i)\)\{/,
+                    replace: "$&const customProfilesBadge=$self.getDirectoryBadge($1,$2);if(customProfilesBadge)return customProfilesBadge;"
+                }
+            ]
+        },
+        {
+            find: "premium_tenure_72_month_v2:1",
+            replacement: [
+                {
+                    match: /function \i\((\i)\)\{(?=let \i=\i\[\1\];)/,
+                    replace: "$&if($self.isCustomBadgeId($1))return $1;"
+                },
+                {
+                    match: /function \i\((\i)\)\{(?=return \i\.get\(\1\)\?\?)/,
+                    replace: "$&if($self.isCustomBadgeId($1))return $1;"
+                }
+            ]
+        },
+        {
+            find: /reorderableBadgeIds:\i,hiddenBadgeIds:\i,canReorder:/,
+            replacement: [
+                {
+                    match: /function \i\((\i)\)\{(?=var \i;let \i=\i\(\),\i=null!=\i&&\()/,
+                    replace: "$&if($self.saveBadgeOrder($1))return;"
+                },
+                {
+                    match: /\i:function\((\i)\)\{(?=var \i,\i;let \i,\i,\{badgeId:)/,
+                    replace: "$&if($self.saveBadgeVisibility($1))return;"
+                }
+            ]
+        },
+        {
+            find: 'USER_PROFILE_SETTINGS_SET_PENDING_CHANGES:function',
+            replacement: {
+                match: /USER_PROFILE_SETTINGS_SET_PENDING_CHANGES:function\((\i)\)\{/,
+                replace: "$&$1=$self.sanitizeBadgeChanges($1);"
+            }
+        },
+        {
+            find: '"BADGE_DIRECTORY_FETCH_START"',
+            replacement: [
+                {
+                    match: /async function \i\((\i),(\i)\)\{(?=let \i=\2\?\?)/,
+                    replace: "$&if($self.isCustomBadgeId($1)){const nativeBadgeId=$self.resolveNativeBadgeId($1,$2);if(nativeBadgeId==null)return;$1=nativeBadgeId;}"
+                },
+                {
+                    match: /\i:function\((\i),(\i)\)\{(?=let \i=\2\?\?)/,
+                    replace: "$&if($self.isCustomBadgeId($1)){const nativeBadgeId=$self.resolveNativeBadgeId($1,$2);if(nativeBadgeId==null)return Promise.resolve();$1=nativeBadgeId;}"
+                },
+                {
+                    match: /\i:async function\((\i)\)\{(?=let \i=\i.default.getCurrentUser)/,
+                    replace: "$&if($self.isCustomBadgeId($1))return;"
+                }
+            ]
+        },
+        {
+            find: '"UserProfileStore"',
             replacement: [
                 {
                     match: /(?<=getUserProfile\(\i\){return )(.+?)(?=})/,
@@ -2409,6 +2737,13 @@ export default definePlugin({
     profileHook,
     guildProfileHook,
     getOwnAvatarDecoration,
+    mergeDirectoryBadges,
+    getDirectoryBadge,
+    isCustomBadgeId,
+    resolveNativeBadgeId,
+    saveBadgeOrder,
+    saveBadgeVisibility,
+    sanitizeBadgeChanges,
 
     patchBannerUrl({ displayProfile }: { displayProfile?: { userId?: string; }; }) {
         const bannerUrl = getEffectiveProfile(displayProfile?.userId)?.bannerUrl;
@@ -2423,15 +2758,12 @@ export default definePlugin({
 
     start() {
         initRuntimePatches();
-        registerCustomBadges();
         startSyncInterval();
         loadProfile().catch(e => console.error("[CustomProfiles] load failed", e));
     },
 
     stop() {
         stopSyncInterval();
-        for (const b of activeBadges) removeProfileBadge(b);
-        activeBadges.length = 0;
         remoteProfiles.clear();
         cachedProfile = { ...DEFAULT_PROFILE };
         profileOwnerId = null;
@@ -2445,5 +2777,6 @@ export default definePlugin({
         removeIconUtilsAvatarPatches();
         removeUserAvatarMethodPatch();
         clearPremiumOverride();
+        emitProfileChanges();
     }
 });

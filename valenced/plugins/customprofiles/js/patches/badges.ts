@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Badge patches.
  *
  * Custom badges try to ride Discord's own badge pipeline: entries are injected
@@ -9,7 +9,7 @@
  *
  * As a second path, `ProfileBadgeRows` is hooked through `insteadJSX` and its
  * rendered children are walked to hand sentinel badges their image `source`
- * directly — this works even when the rows build icon URLs inline, because it
+ * directly â€” this works even when the rows build icon URLs inline, because it
  * matches elements structurally (badge props) rather than by function name,
  * which minified builds strip.
  *
@@ -37,12 +37,15 @@ import {
 	sweepPending,
 } from "../diagnostics";
 import {
-	buildBadges,
+	buildBadgeCatalog,
 	customBadgeId,
+	getInjectedBadges,
 	isCustomBadgeId,
 	isNativeBadge,
 	mergeBadges,
 	normalizeProfileData,
+	nativeBadgeFamily,
+	orderBadges,
 	type InjectedBadge,
 	type Settings,
 } from "../profile";
@@ -111,7 +114,7 @@ type AnyElement = ReactElement<Record<string, any>>;
 
 /** Matches structurally: minified builds don't preserve `Function.name`. */
 function isBadgeElement(node: ReactNode): node is AnyElement {
-	if (!isValidElement(node) || typeof node.type !== "function") return false;
+	if (!isValidElement(node) || (typeof node.type !== "function" && typeof node.type !== "object")) return false;
 	const props = node.props as BadgeElementProps | null;
 	return props != null && "badgeSize" in props && "userId" in props;
 }
@@ -150,13 +153,12 @@ function mapElementTree(
 	);
 }
 
-const patchedComponents = new WeakMap<FC<any>, FC<any>>();
-
 function patchRender(
 	Component: FC<any>,
 	patch: (rendered: ReactNode, props: Record<string, unknown>) => ReactNode,
+	cache: WeakMap<FC<any>, FC<any>>,
 ): FC<any> {
-	const cached = patchedComponents.get(Component);
+	const cached = cache.get(Component);
 	if (cached) return cached;
 
 	const Patched: FC<any> = props => {
@@ -170,14 +172,19 @@ function patchRender(
 		value: `Patched(${Component.name || "Component"})`,
 	});
 
-	patchedComponents.set(Component, Patched);
+	cache.set(Component, Patched);
 	return Patched;
 }
 
 export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	const { cleanup, jsonStorage } = api;
+	const patchedComponents = new WeakMap<FC<any>, FC<any>>();
 
-	const getProfile = () => normalizeProfileData(jsonStorage.cache?.profile);
+	const getProfile = () => {
+		const profile = normalizeProfileData(jsonStorage.cache?.profile);
+		if (jsonStorage.cache?.enabled === false) profile.enabled = false;
+		return profile;
+	};
 
 	// Register every patch point up front so the sweep can report the ones
 	// this Discord build never provides.
@@ -203,14 +210,18 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		}),
 	);
 
+	let resolvingCurrentUser = false;
 	const getCurrentUserId = (): string | undefined => {
-		if (currentUserId) return currentUserId;
+		if (resolvingCurrentUser) return currentUserId;
+		resolvingCurrentUser = true;
 		try {
 			currentUserId = (
 				Stores.UserStore as unknown as UserStoreLike | undefined
 			)?.getCurrentUser?.()?.id;
 		} catch {
 			// Store not ready yet; badges don't merge until it is.
+		} finally {
+			resolvingCurrentUser = false;
 		}
 		return currentUserId;
 	};
@@ -230,16 +241,27 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	const resolveSentinel = (icon: unknown): string | undefined =>
 		typeof icon === "string" ? iconUrls().get(icon) : undefined;
 
+	const labelFor = (id: string): string =>
+		getInjectedBadges(getProfile(), true).find(badge => badge.id === id)?.description ?? id;
+
 	/** Badge entries to merge for a user, or null to leave Discord's alone. */
 	const badgeEntriesFor = (
 		userId: string | undefined,
+		includeHidden = false,
 	): InjectedBadge[] | null => {
 		const profile = getProfile();
 		if (!userId || userId !== getCurrentUserId()) return null;
 		if (!profile.enabled) return null;
-		const { native, custom } = buildBadges(profile);
-		const entries = [...native, ...custom];
+		const entries = getInjectedBadges(profile, includeHidden);
 		return entries.length ? entries : null;
+	};
+
+	const userIdFrom = (value: unknown): string | undefined => {
+		if (typeof value === "string") return value;
+		if (!value || typeof value !== "object") return undefined;
+		const props = value as { userId?: unknown; id?: unknown; user?: { id?: unknown } };
+		const id = props.userId ?? props.user?.id ?? props.id;
+		return typeof id === "string" ? id : undefined;
 	};
 
 	const describeEntries = (entries: InjectedBadge[]): string => {
@@ -254,13 +276,12 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 			undefined,
 			args,
 		);
-		const user = args[0] as { userId?: string } | null | undefined;
-		const userId = user?.userId ?? getCurrentUserId();
+		const userId = userIdFrom(args[0]);
 		if (!userId || userId !== getCurrentUserId() || !Array.isArray(result)) {
 			return result as unknown[];
 		}
 
-		const entries = badgeEntriesFor(userId);
+		const entries = badgeEntriesFor(userId, true);
 		if (!entries) return result as unknown[];
 
 		const nativeIds = new Set(
@@ -270,6 +291,7 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 			result as Record<string, unknown>[],
 			entries,
 			nativeIds,
+			getProfile(),
 		);
 		count("merges");
 		count("customInjected", entries.filter(e => isCustomBadgeId(e.id)).length);
@@ -293,9 +315,16 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		{ returnNamespace: true, max: Infinity },
 	);
 	cleanup(useBadgesLookup);
+	// Some builds expose the hook as a named export instead of a default.
+	cleanup(getModules(withProps<{ useBadges: UseBadges }>("useBadges"), module => {
+		setModule("useBadges", "found");
+		cleanup(instead(module, "useBadges", function (args, original) {
+			return insteadUseBadges(args, original);
+		}));
+	}));
 
 	// After a grace period, any patch point still pending is missing on this
-	// build — that is what the diagnostics panel reports.
+	// build â€” that is what the diagnostics panel reports.
 	const sweep = setTimeout(sweepPending, 60_000);
 	cleanup(() => clearTimeout(sweep));
 
@@ -321,6 +350,7 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 							jsx(
 								patchRender(component, (rendered, rowsProps) =>
 									fixRowBadges(rendered, rowsProps),
+									patchedComponents,
 								),
 								(props ?? {}) as Record<string, unknown>,
 								key,
@@ -347,26 +377,28 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		rendered: ReactNode,
 		rowsProps: Record<string, unknown>,
 	): ReactNode {
-		const urls = iconUrls();
-		if (!urls.size) return rendered;
-
-		const userId =
-			typeof rowsProps.userId === "string" ? rowsProps.userId : undefined;
+		const template = findTemplate(rendered);
+		const userId = userIdFrom(rowsProps) ?? userIdFrom(template?.props);
+		if (!userId || userId !== getCurrentUserId()) return rendered;
+		const entries = badgeEntriesFor(userId);
+		if (!entries?.length) return rendered;
+		const urls = new Map(entries.filter(badge => badge.iconSrc).map(badge => [badge.id, badge.iconSrc!]));
 
 		const customBadges: CustomBadge[] = [];
 		for (const [id, uri] of urls) {
-			customBadges.push({ id, label: labelFor(id), source: { uri } });
+			const badge = entries.find(entry => entry.id === id)!;
+			customBadges.push({ id, label: badge.description, source: { uri } });
 		}
 		if (!customBadges.length) return rendered;
 
 		let sawBadgeElement = false;
-		let sawSentinel = false;
+		const renderedIds = new Set<string>();
 		const fixed = mapElementTree(rendered, element => {
 			const badgeProps = element.props as BadgeElementProps;
 			if (!isBadgeElement(element)) return undefined;
 			sawBadgeElement = true;
-			if (!isCustomBadgeId(badgeProps.id)) return undefined;
-			sawSentinel = true;
+			if (typeof badgeProps.id !== "string") return undefined;
+			renderedIds.add(badgeProps.id);
 			const url = urls.get(badgeProps.id as string);
 			if (!url) return undefined;
 			count("sentinelHits");
@@ -375,35 +407,39 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 			return { source: { uri: url } };
 		});
 
-		if (sawSentinel || !sawBadgeElement) {
-			note("lastMerge", sawSentinel ? "row: source fixed" : "row: no badges");
+		const missing = customBadges.filter(badge => !renderedIds.has(badge.id));
+		if (!missing.length || !sawBadgeElement) {
+			note("lastMerge", renderedIds.size ? "row: source fixed" : "row: no badges");
 			return fixed;
 		}
 
 		// The data path never delivered our badges, but the rows do render
 		// badge elements: clone one and give it our image and label.
-		const injected = customBadges.map(badge =>
+		const injected = missing.map(badge =>
 			cloneElement(findTemplate(fixed)!, {
 				key: `customprofiles-${badge.id}`,
 				id: badge.id,
+				userId,
 				label: badge.label,
 				source: badge.source,
 			}),
 		);
 		note("lastMerge", `row: injected ${injected.length}`);
 		log(`row injection: ${injected.length} badge(s) for ${userId ?? "?"}`);
+		let injectedOnce = false;
 		return mapElementTree(fixed, element => {
+			if (injectedOnce) return undefined;
 			const children = element.props.children;
 			if (!Array.isArray(children)) return undefined;
 			if (!children.some(child => isBadgeElement(child))) return undefined;
+			injectedOnce = true;
+			const start = injected.filter(node => entries.find(entry => entry.id === node.props.id)?.position === "START");
+			const end = injected.filter(node => !start.includes(node));
+			const combined = orderBadges([...start, ...children, ...end].map(node => ({
+				node, id: isBadgeElement(node) ? node.props.id : undefined,
+			})), getProfile()).map(row => row.node);
 			return {
-				children: [
-					...children.filter(
-						child =>
-							!isBadgeElement(child) || !isCustomBadgeId(child.props.id),
-					),
-					...injected,
-				],
+				children: combined,
 			};
 		});
 	}
@@ -421,18 +457,6 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 		if (isBadgeElement(node)) return node as AnyElement;
 		const { children } = (node as AnyElement).props;
 		return findTemplate(children as ReactNode);
-	}
-
-	/** Tooltip text for a sentinel id, from the matching profile entry. */
-	function labelFor(sentinel: string): string {
-		const profile = getProfile();
-		for (const entry of profile.badges) {
-			if (isNativeBadge(entry)) continue;
-			if (customBadgeId(entry.id) === sentinel) {
-				return entry.description || entry.name;
-			}
-		}
-		return sentinel;
 	}
 
 	// ------------------------------------------------------ icon URL helpers
@@ -477,8 +501,8 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 				);
 				cleanup(
 					instead(module, "getBadgeName", function (args, original) {
-						return isCustomBadgeId(args[0])
-							? args[0]
+						return iconUrls().has(String(args[0]))
+							? labelFor(String(args[0]))
 							: Reflect.apply(original, this, args);
 					}),
 				);
@@ -488,66 +512,60 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	);
 
 	// ------------------------------------------------------- badge directory
-	const catalogFor = (userId: string | undefined) => {
-		const entries = badgeEntriesFor(userId);
-		if (!entries) return [];
-		return entries
-			.filter(entry => isCustomBadgeId(entry.id))
-			.map(badge => ({
-				badge_id: badge.id,
-				// Sentinel icon: the URL hooks resolve it to our image wherever
-				// the directory renders icons through them.
-				icon: badge.id,
-				name: badge.description,
-				info_label: badge.description,
-				description: badge.description,
-				owned: true,
-				hidden: false,
-				simple_icon_raster_url: badge.iconSrc,
-				complex_icon_static_url: badge.iconSrc,
-				tiers: [],
-				current_tier: null,
-				next_tier: null,
-				requirements: [],
-			}));
+	let originalCatalogFor: (userId?: string) => unknown[] = () => [];
+	const catalogFor = (userId: string | undefined, nativeCatalog = originalCatalogFor(userId)) => {
+		if (!badgeEntriesFor(userId, true)) return [];
+		return buildBadgeCatalog(getProfile(), nativeCatalog);
+	};
+	const localBadgeFor = (id: unknown, userId = getCurrentUserId()) => {
+		const catalog = catalogFor(userId);
+		return catalog.find(badge => badge.badge_id === id)
+			?? catalog.find(badge => badge.family != null && badge.family === nativeBadgeFamily(id));
 	};
 
 	cleanup(
 		getStore<BadgeDirectoryStore>("BadgeDirectoryStore", directory => {
 			setModule("BadgeDirectoryStore", "found");
+			const originalGetBadges = directory.getBadges;
+			originalCatalogFor = userId => typeof originalGetBadges === "function"
+				? Reflect.apply(originalGetBadges, directory, [userId]) : [];
+			cleanup(() => { originalCatalogFor = () => []; });
+			if (typeof directory.getBadges === "function")
 			cleanup(
 				instead(directory, "getBadges", function (args, original) {
 					const result = Reflect.apply(original, this, args);
-					const userId = args[0] ?? getCurrentUserId();
+					const userId = args[0] == null ? getCurrentUserId() : userIdFrom(args[0]);
 					if (userId !== getCurrentUserId() || !Array.isArray(result)) {
 						return result;
 					}
-					const custom = catalogFor(userId);
+					const custom = catalogFor(userId, result);
+					const ids = new Set(custom.map(badge => badge.badge_id));
+					const families = new Set(custom.map(badge => badge.family).filter(family => family != null));
 					const native = result.filter(
 						value =>
 							!(
 								value &&
 								typeof value === "object" &&
-								isCustomBadgeId((value as { badge_id?: unknown }).badge_id)
+								(isCustomBadgeId((value as { badge_id?: unknown }).badge_id)
+									|| ids.has(String((value as { badge_id?: unknown }).badge_id))
+									|| families.has(nativeBadgeFamily((value as { badge_id?: unknown }).badge_id) ?? ""))
 							),
 					);
 					if (custom.length) count("catalogHits");
-					return custom.length ? [...native, ...custom] : native;
+					return custom.length ? orderBadges([...native, ...custom].map(value => {
+						const badge = value as Record<string, unknown> | null;
+						return { value, id: badge && typeof badge === "object" ? badge.badge_id ?? badge.id : undefined };
+					}), getProfile(), true).map(row => row.value) : result;
 				}),
 			);
-			cleanup(
+			if (typeof directory.getBadgeById === "function") cleanup(
 				instead(directory, "getBadgeById", function (args, original) {
-					if (!isCustomBadgeId(args[0])) {
-						return Reflect.apply(original, this, args);
-					}
 					const userId = args[1] ?? getCurrentUserId();
-					if (userId !== getCurrentUserId()) return undefined;
-					return catalogFor(userId).find(
-						badge => badge.badge_id === args[0],
-					);
+					if (userId !== getCurrentUserId()) return Reflect.apply(original, this, args);
+					return localBadgeFor(args[0], userId) ?? Reflect.apply(original, this, args);
 				}),
 			);
-			cleanup(jsonStorage.subscribe(() => directory.emitChange()));
+			cleanup(jsonStorage.subscribe(() => directory.emitChange?.()));
 		}),
 	);
 
@@ -566,7 +584,7 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 				] as const) {
 					cleanup(
 						instead(module, method, function (args, original) {
-							return isCustomBadgeId(args[0])
+							return iconUrls().has(String(args[0]))
 								? args[0]
 								: Reflect.apply(original, this, args);
 						}),
@@ -584,9 +602,13 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 				for (const method of ["fetchBadge", "fetchBadgeSummary"] as const) {
 					cleanup(
 						instead(module, method, function (args, original) {
-							return isCustomBadgeId(args[0])
-								? Promise.resolve()
-								: Reflect.apply(original, this, args);
+							if (!isCustomBadgeId(args[0])) return Reflect.apply(original, this, args);
+							const userId = userIdFrom(args[1]) ?? getCurrentUserId();
+							const local = localBadgeFor(args[0], userId);
+							const family = Number(local?.family);
+							if (Number.isInteger(family) && family >= 1 && family <= 23)
+								return Reflect.apply(original, this, [family, ...args.slice(1)]);
+							return Promise.resolve(local);
 						}),
 					);
 				}
@@ -609,12 +631,14 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 						"setPendingBadgeDisplayOrder",
 						function (args, original) {
 							const order = args[0];
-							if (
-								!Array.isArray(order) ||
-								!order.some(id => isCustomBadgeId(id))
-							) {
+							if (!Array.isArray(order) || !order.some(id => localBadgeFor(id))) {
 								return Reflect.apply(original, this, args);
 							}
+							const localOrder = order.map(id => String(localBadgeFor(id)?.badge_id ?? id));
+							void jsonStorage.set({ profile: { ...getProfile(), badgeDisplayOrder: localOrder } });
+							// Synthetic ids remain local; Discord only receives its own ids.
+							const nativeOrder = order.filter(id => !isCustomBadgeId(id));
+							Reflect.apply(original, this, [nativeOrder, ...args.slice(1)]);
 							return undefined;
 						},
 					),
@@ -625,12 +649,24 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 						"setPendingBadgeVisibility",
 						function (args, original) {
 							const options = args[0];
-							if (
-								!options ||
-								typeof options !== "object" ||
-								!isCustomBadgeId((options as { badgeId?: unknown }).badgeId)
-							) {
+							if (!options || typeof options !== "object") {
 								return Reflect.apply(original, this, args);
+							}
+							const opts = options as Record<string, unknown>;
+							const localBadge = localBadgeFor(opts.badgeId);
+							const id = localBadge?.badge_id == null ? undefined : String(localBadge.badge_id);
+							if (!id
+								|| typeof opts.hidden !== "boolean") return Reflect.apply(original, this, args);
+							const profile = getProfile();
+							const hidden = new Set(profile.hiddenBadgeIds);
+							if (opts.hidden) hidden.add(id); else hidden.delete(id);
+							void jsonStorage.set({ profile: { ...profile, hiddenBadgeIds: [...hidden] } });
+							if (!isCustomBadgeId(id)) {
+								const clean = { ...opts };
+								for (const key of ["reorderableBadgeIds", "hiddenBadgeIds"]) {
+									if (Array.isArray(clean[key])) clean[key] = (clean[key] as unknown[]).filter(value => !isCustomBadgeId(value));
+								}
+								return Reflect.apply(original, this, [clean, ...args.slice(1)]);
 							}
 							return undefined;
 						},
@@ -641,7 +677,6 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 	);
 
 	// ------------------------------------------------------ badge count limit
-	if (jsonStorage.cache?.showAll ?? true) {
 		cleanup(
 			getModules(
 				withProps<BadgeLimitModule>("MAX_DISPLAYED_PROFILE_BADGES"),
@@ -661,7 +696,9 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 					Object.defineProperty(module, "MAX_DISPLAYED_PROFILE_BADGES", {
 						configurable: true,
 						enumerable: descriptor.enumerable,
-						get: () => Number.MAX_SAFE_INTEGER,
+						get: () => getProfile().enabled && (jsonStorage.cache?.showAll ?? true)
+							? Number.MAX_SAFE_INTEGER
+							: descriptor.get ? descriptor.get.call(module) : descriptor.value,
 					});
 					cleanup(() =>
 						Object.defineProperty(
@@ -674,5 +711,4 @@ export function setupBadgePatches(api: PluginApi<{ jsonStorage: Settings }>) {
 				{ max: 2 },
 			),
 		);
-	}
 }
